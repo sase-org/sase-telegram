@@ -13,11 +13,13 @@ failures into two named states per component (``outbound`` or ``receiver``):
 The outbound job is a fresh process every few seconds and the receiver is
 restarted by the service host after a credential exit, so each component's
 state lives in a small JSON file under ``~/.sase/telegram/``. Entering a state
-logs one WARNING without a traceback and raises one SASE notification;
-further failures in the same state are counted and summarized at most once per
+logs one WARNING without a traceback. ``credential_unavailable`` raises a
+SASE notification immediately; ``network_degraded`` waits
+:data:`NETWORK_NOTICE_GRACE_SECONDS` so a sub-minute flap logs without paging.
+Further failures in the same state are counted and summarized at most once per
 :data:`SUMMARY_WINDOW_SECONDS`; recovery logs one INFO line and settles the
-notification (a ``+1`` note, then dismissed). Unclassified exceptions are not
-handled here, so callers keep their tracebacks.
+notification when one was raised (a ``+1`` note, then dismissed). Unclassified
+exceptions are not handled here, so callers keep their tracebacks.
 """
 
 from __future__ import annotations
@@ -55,6 +57,9 @@ _COMPONENT_LABELS = {
 
 #: At most one summary line per window while a component stays degraded.
 SUMMARY_WINDOW_SECONDS = 15 * 60
+
+#: Defer the ``network_degraded`` notice until the outage has lasted this long.
+NETWORK_NOTICE_GRACE_SECONDS = 120
 
 #: Directory holding the per-component ``degraded_<component>.json`` files.
 STATE_DIR = Path.home() / ".sase" / "telegram"
@@ -256,7 +261,7 @@ class DegradedTracker:
                         f"{format_duration(observed - previous.entered_at)} "
                         f"({_failures(previous.count)})",
                     )
-                record = replace(record, notice_id=self._raise(record))
+                record = self._raise_if_due(record, observed)
             self._save(record)
         return transition
 
@@ -307,6 +312,7 @@ class DegradedTracker:
             suppressed=previous.suppressed + 1,
             detail=detail,
         )
+        record = self._raise_if_due(record, observed, continuing=True)
         if observed - previous.last_summary_at < SUMMARY_WINDOW_SECONDS:
             return record, "suppressed"
         log.warning(
@@ -344,6 +350,35 @@ class DegradedTracker:
             record.detail,
             window,
         )
+
+    def _defer_network_notice(self, record: DegradedRecord, observed: float) -> bool:
+        """Return whether a ``network_degraded`` notice is still inside its grace."""
+        return (
+            record.state == NETWORK_DEGRADED
+            and record.notice_id is None
+            and observed - record.entered_at < NETWORK_NOTICE_GRACE_SECONDS
+        )
+
+    def _raise_if_due(
+        self,
+        record: DegradedRecord,
+        observed: float,
+        *,
+        continuing: bool = False,
+    ) -> DegradedRecord:
+        """Raise the notice once it is due; keep ``notice_id`` empty until then.
+
+        ``credential_unavailable`` pages on the first failure. ``network_degraded``
+        waits :data:`NETWORK_NOTICE_GRACE_SECONDS`. A record that already has a
+        ``notice_id`` (including legacy files written before the grace) is treated
+        as already raised. Repeat credential failures do not retry a failed
+        store write; a later network failure past the grace does.
+        """
+        if record.notice_id is not None or self._defer_network_notice(record, observed):
+            return record
+        if continuing and record.state != NETWORK_DEGRADED:
+            return record
+        return replace(record, notice_id=self._raise(record))
 
     def _raise(self, record: DegradedRecord) -> str | None:
         try:
@@ -483,6 +518,7 @@ __all__ = [
     "CREDENTIAL_UNAVAILABLE",
     "DEGRADED_STATES",
     "NETWORK_DEGRADED",
+    "NETWORK_NOTICE_GRACE_SECONDS",
     "NOTICE_SENDER",
     "OUTBOUND",
     "RECEIVER",

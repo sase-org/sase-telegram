@@ -1230,7 +1230,9 @@ class TestQuestionRenderingHelpers:
     def _copy_item(text, label=None):
         return SimpleNamespace(text=text, label=label)
 
-    def test_copy_buttons_are_added_after_answer_controls_and_packed_by_label(self, monkeypatch):
+    def test_copy_buttons_are_added_after_answer_controls_and_packed_by_label(
+        self, monkeypatch
+    ):
         items = [
             self._copy_item("/tmp/a", "A"),
             self._copy_item("/tmp/b", "B"),
@@ -1303,7 +1305,9 @@ class TestQuestionRenderingHelpers:
             formatting,
             "import_module",
             lambda name: SimpleNamespace(
-                display_question_copy_items=lambda _q: self._copy_display([item], unavailable=2)
+                display_question_copy_items=lambda _q: self._copy_display(
+                    [item], unavailable=2
+                )
             ),
         )
 

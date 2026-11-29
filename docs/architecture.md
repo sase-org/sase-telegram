@@ -101,7 +101,8 @@ pdf_convert.py
 - **Degraded states**: `degraded.py` classifies credential failures as `credential_unavailable` and timeouts and
   network errors as `network_degraded`, and persists one state per component (`degraded_outbound.json`,
   `degraded_receiver.json`) because outbound is a fresh process every tick and the receiver restarts after a
-  credential exit. Each transition logs one line and raises or settles one SASE notification; repeats are summarized
+  credential exit. Each transition logs one line. Credential notices raise immediately; network notices wait 120
+  seconds so short flaps do not page. Recovery settles a notice only when one was raised. Repeats are summarized
   every 15 minutes. `credentials.py` remembers a failed `pass` lookup for 60 seconds in
   `bot_token_unavailable.json`.
 - **Shared PDF rendering**: `pdf_convert.py` delegates Markdown-to-PDF rendering to SASE's shared attachment renderer

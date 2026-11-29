@@ -16,6 +16,7 @@ from sase_telegram.credentials import TelegramCredentialError
 from sase_telegram.degraded import (
     CREDENTIAL_UNAVAILABLE,
     NETWORK_DEGRADED,
+    NETWORK_NOTICE_GRACE_SECONDS,
     RECEIVER,
     DegradedTracker,
 )
@@ -134,8 +135,35 @@ def test_poll_timeouts_log_no_traceback_and_recover_on_the_next_poll(
     messages = [r.getMessage() for r in caplog.records]
     assert sum("entered network_degraded" in m for m in messages) == 1
     assert sum("recovered from network_degraded" in m for m in messages) == 1
-    assert [call[0] for call in degraded_notices] == ["raise", "settle"]
+    assert degraded_notices == []
     assert loop.sleep.call_count == 3
+    assert DegradedTracker(RECEIVER).current() is None
+
+
+def test_poll_outage_past_grace_raises_one_notice_and_settles(
+    loop: SimpleNamespace,
+    degraded_notices: list[tuple[str, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = 1_763_000_000.0
+
+    def _now() -> float:
+        return clock
+
+    def _sleep(_seconds: float) -> None:
+        nonlocal clock
+        clock += inbound._RECEIVER_ERROR_BACKOFF_SECONDS
+
+    monkeypatch.setattr("sase_telegram.degraded.time.time", _now)
+    loop.sleep.side_effect = _sleep
+    backoff = inbound._RECEIVER_ERROR_BACKOFF_SECONDS
+    failed_polls = int(NETWORK_NOTICE_GRACE_SECONDS // backoff) + 1
+    loop.get_updates.side_effect = [TimedOut()] * failed_polls + [[]]
+    _polls_then_disable(loop, failed_polls + 1)
+
+    assert inbound._run_receiver() == 0
+
+    assert [call[0] for call in degraded_notices] == ["raise", "settle"]
     assert DegradedTracker(RECEIVER).current() is None
 
 

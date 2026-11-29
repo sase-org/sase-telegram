@@ -15,6 +15,7 @@ just check      # lint + test
 
 ## Architecture
 - `src/sase_telegram/credentials.py` — Bot token (via `pass`), chat ID and username (env vars)
+- `src/sase_telegram/degraded.py` — Persisted `credential_unavailable` / `network_degraded` tracker; network notices wait 120 s
 - `src/sase_telegram/telegram_client.py` — Sync wrapper with retry/backoff and message splitting
 - `src/sase_telegram/formatting.py` — Notification → MarkdownV2 formatting and inline keyboards
 - `src/sase_telegram/callback_data.py` — Encode/decode inline keyboard callback data

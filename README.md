@@ -280,7 +280,7 @@ State files are stored under `~/.sase/telegram/`:
 | `media_groups.json`         | Staged Telegram photo/image-document albums waiting for the quiet window |
 | `last_sent_ts`              | Versioned `(activity_at, id)` high-water cursor for outbound notifications |
 | `partial_delivery.json`     | Delivered-chunk count of a notification that failed part-way, for resume |
-| `degraded_outbound.json`, `degraded_receiver.json` | Current `credential_unavailable` or `network_degraded` state (entered time, last failure, count); `.lock` siblings serialize updates |
+| `degraded_outbound.json`, `degraded_receiver.json` | Current `credential_unavailable` or `network_degraded` state (entered time, last failure, count, `notice_id` once a notice is raised); `.lock` siblings serialize updates |
 | `bot_token_unavailable.json` | Recent failed `pass` token lookup, reused for 60 seconds |
 | `outbound.lock`             | Exclusive lock for outbound process           |
 | `outbound_debug.log`        | Diagnostic log for outbound sends             |

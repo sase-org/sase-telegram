@@ -16,6 +16,7 @@ from sase_telegram.credentials import TelegramCredentialError
 from sase_telegram.degraded import (
     CREDENTIAL_UNAVAILABLE,
     NETWORK_DEGRADED,
+    NETWORK_NOTICE_GRACE_SECONDS,
     OUTBOUND,
     RECEIVER,
     SUMMARY_WINDOW_SECONDS,
@@ -113,7 +114,7 @@ class TestDegradedTracker:
         assert payload["count"] == 2
         assert payload["entered_at"].startswith("2025-11-13T")
         assert payload["last_seen"] != payload["entered_at"]
-        assert payload["notice_id"] == "notice-0"
+        assert payload["notice_id"] is None
 
     def test_recovery_logs_once_and_settles_the_notice(
         self,
@@ -161,9 +162,15 @@ class TestDegradedTracker:
         assert tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0) == (
             "entered"
         )
-        tracker.record_success(now=_T0 + 60)
-        assert tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0 + 120) == (
+        tracker.record_failure(
+            NETWORK_DEGRADED, TimedOut(), now=_T0 + NETWORK_NOTICE_GRACE_SECONDS
+        )
+        tracker.record_success(now=_T0 + NETWORK_NOTICE_GRACE_SECONDS + 60)
+        assert tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0 + 240) == (
             "entered"
+        )
+        tracker.record_failure(
+            NETWORK_DEGRADED, TimedOut(), now=_T0 + 240 + NETWORK_NOTICE_GRACE_SECONDS
         )
 
         assert [c[0] for c in degraded_notices] == ["raise", "settle", "raise"]
@@ -190,7 +197,6 @@ class TestDegradedTracker:
                 "notice-0",
                 "changed to network_degraded after 1m 05s (2 failures)",
             ),
-            ("raise", OUTBOUND, NETWORK_DEGRADED, "notice-2"),
         ]
         (record,) = _tracker_records(caplog)
         assert record.levelno == logging.WARNING
@@ -200,6 +206,17 @@ class TestDegradedTracker:
         current = tracker.current()
         assert current is not None
         assert (current.state, current.count) == (NETWORK_DEGRADED, 1)
+        tracker.record_failure(
+            NETWORK_DEGRADED,
+            NetworkError("Bad Gateway"),
+            now=_T0 + 65 + NETWORK_NOTICE_GRACE_SECONDS,
+        )
+        assert degraded_notices[-1] == (
+            "raise",
+            OUTBOUND,
+            NETWORK_DEGRADED,
+            "notice-2",
+        )
 
     def test_scoped_success_does_not_clear_other_states(
         self, degraded_notices: list[tuple[str, ...]]
@@ -210,7 +227,7 @@ class TestDegradedTracker:
         # A token lookup proves credentials, not the network.
         assert tracker.record_success(states=(CREDENTIAL_UNAVAILABLE,)) is None
         assert tracker.current() is not None
-        assert [c[0] for c in degraded_notices] == ["raise"]
+        assert degraded_notices == []
 
     def test_components_are_tracked_independently(self) -> None:
         DegradedTracker(OUTBOUND).record_failure(CREDENTIAL_UNAVAILABLE, now=_T0)
@@ -251,6 +268,76 @@ class TestDegradedTracker:
         assert record is not None and record.notice_id is None
         # Recovery without a notice id has nothing to settle.
         assert tracker.record_success(now=_T0 + 1) is not None
+
+    def test_short_network_flap_raises_no_notice(
+        self,
+        degraded_notices: list[tuple[str, ...]],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        tracker = DegradedTracker(RECEIVER)
+        with caplog.at_level(logging.INFO, logger=degraded.__name__):
+            tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0)
+            tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0 + 35)
+            cleared = tracker.record_success(now=_T0 + 35)
+
+        assert cleared is not None and cleared.count == 2
+        assert cleared.notice_id is None
+        assert degraded_notices == []
+        messages = [r.getMessage() for r in _tracker_records(caplog)]
+        assert any("entered network_degraded" in m for m in messages)
+        assert any("recovered from network_degraded after 35s" in m for m in messages)
+        assert tracker.current() is None
+
+    def test_network_outage_past_grace_raises_one_notice_and_settles(
+        self, degraded_notices: list[tuple[str, ...]]
+    ) -> None:
+        tracker = DegradedTracker(RECEIVER)
+        tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0)
+        tracker.record_failure(
+            NETWORK_DEGRADED, TimedOut(), now=_T0 + NETWORK_NOTICE_GRACE_SECONDS - 1
+        )
+        assert degraded_notices == []
+        still_pending = tracker.current()
+        assert still_pending is not None and still_pending.notice_id is None
+
+        tracker.record_failure(
+            NETWORK_DEGRADED, TimedOut(), now=_T0 + NETWORK_NOTICE_GRACE_SECONDS
+        )
+        tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0 + 3 * 60)
+        raised = tracker.current()
+        assert raised is not None and raised.notice_id == "notice-0"
+        assert [c[0] for c in degraded_notices] == ["raise"]
+
+        cleared = tracker.record_success(now=_T0 + 3 * 60)
+        assert cleared is not None and cleared.count == 4
+        assert degraded_notices == [
+            ("raise", RECEIVER, NETWORK_DEGRADED, "notice-0"),
+            (
+                "settle",
+                "notice-0",
+                "recovered after 3m (4 failures)",
+            ),
+        ]
+        assert tracker.current() is None
+
+    def test_legacy_network_record_with_notice_id_is_already_raised(
+        self, degraded_notices: list[tuple[str, ...]]
+    ) -> None:
+        tracker = DegradedTracker(OUTBOUND)
+        tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0)
+        payload = json.loads(tracker.path.read_text(encoding="utf-8"))
+        payload["notice_id"] = "legacy-notice"
+        tracker.path.write_text(json.dumps(payload), encoding="utf-8")
+
+        tracker.record_failure(NETWORK_DEGRADED, TimedOut(), now=_T0 + 30)
+        assert degraded_notices == []
+        current = tracker.current()
+        assert current is not None and current.notice_id == "legacy-notice"
+
+        tracker.record_success(now=_T0 + 40)
+        assert degraded_notices == [
+            ("settle", "legacy-notice", "recovered after 40s (2 failures)"),
+        ]
 
     def test_unknown_component_or_state_is_rejected(self) -> None:
         with pytest.raises(ValueError):

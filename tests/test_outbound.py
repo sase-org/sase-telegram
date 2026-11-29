@@ -1820,7 +1820,7 @@ class TestRunOutboundDegradedState:
         assert len(recovered) == 1
         assert recovered[0].levelname == "INFO"
         assert "(2 failures)" in recovered[0].getMessage()
-        assert [call[0] for call in degraded_notices] == ["raise", "settle"]
+        assert degraded_notices == []
         assert DegradedTracker("outbound").current() is None
 
     def test_unexpected_failure_keeps_its_traceback(
