@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.32](https://github.com/sase-org/sase-telegram/compare/v0.4.31...v0.4.32) (2026-11-29)
+
+
+### Bug Fixes
+
+* **telegram:** grace network_degraded notices for 120s ([171ce24](https://github.com/sase-org/sase-telegram/commit/171ce24cb8566f436d940ffac35fa94fc0726e4e))
+
 ## [0.4.31](https://github.com/sase-org/sase-telegram/compare/v0.4.30...v0.4.31) (2026-11-26)
 
 
