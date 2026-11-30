@@ -1220,6 +1220,52 @@ def _bead_triage_notification(
     )
 
 
+def _remote_bead_attention_notification(
+    *,
+    revision: int = 1,
+    id: str = "remote000-0000-0000-0000-000000000000",
+    timestamp: str,
+    summary: str = "Task gate waiting for review",
+) -> Notification:
+    """Build the durable shape emitted for a unique remote bead gate."""
+    request_id = "gate-00000001"
+    entry = {
+        "schema_version": 1,
+        "kind": "gate",
+        "state": "pending",
+        "request_key": {
+            "schema_version": 7,
+            "origin_installation_id": "sase_inst_v1_" + "a" * 64,
+            "request_id": request_id,
+            "pending_action_prefix": request_id[:8],
+        },
+        "revision": revision,
+        "title": "sase-1abc — Fix the remote inbox",
+        "summary": summary,
+    }
+    return Notification(
+        id=id,
+        timestamp=timestamp,
+        sender="remote-attention",
+        notes=["apollo: sase-1abc — Fix the remote inbox", summary],
+        tags=["attention", "apollo", "gate"],
+        action="RemoteAttention",
+        action_data={
+            "panel": "beads",
+            "panel_icon": "◈",
+            "remote_attention_alias": "apollo",
+            "remote_attention_entry_json": json.dumps(entry),
+            "remote_attention_origin_installation_id": entry["request_key"][
+                "origin_installation_id"
+            ],
+            "remote_attention_request_id": request_id,
+            "remote_attention_revision": str(revision),
+            "remote_attention_semantic_digest": "a" * 64,
+            "remote_attention_source_action": "task_triage",
+        },
+    )
+
+
 def _use_telegram_rules(monkeypatch: pytest.MonkeyPatch, rules: object) -> None:
     from sase.notifications import delivery as delivery_module
 
@@ -1254,6 +1300,70 @@ def _write_versioned_midpoint_cursor() -> str:
 
 
 class TestTelegramSuppression:
+    def test_remote_bead_attention_row_matches_beads_telegram_rule(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_telegram_rules(
+            monkeypatch,
+            [
+                {
+                    "name": "quiet-task-beads-telegram",
+                    "match": {"tab": "beads"},
+                    "telegram": False,
+                }
+            ],
+        )
+        try:
+            before = _write_versioned_midpoint_cursor()
+            row = _remote_bead_attention_notification(
+                timestamp=datetime(2025, 6, 1, tzinfo=UTC).isoformat()
+            )
+            with patch(
+                "sase_telegram.outbound._read_current_notification_snapshot",
+                return_value=[row],
+            ):
+                assert get_unsent_notifications() == []
+            assert LAST_SENT_TEST_FILE.read_text(encoding="utf-8") == before
+        finally:
+            from sase.notifications import delivery as delivery_module
+
+            delivery_module._delivery_rules_for_token.cache_clear()
+
+    def test_quiet_remote_bead_refresh_does_not_advance_activity_cursor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_telegram_rules(monkeypatch, [])
+        try:
+            original = _remote_bead_attention_notification(
+                timestamp=datetime(2025, 6, 1, tzinfo=UTC).isoformat()
+            )
+            _write_versioned_midpoint_cursor()
+            with patch(
+                "sase_telegram.outbound._read_current_notification_snapshot",
+                return_value=[original],
+            ):
+                assert get_unsent_notifications() == [original]
+            mark_sent([original])
+            sent_cursor = LAST_SENT_TEST_FILE.read_text(encoding="utf-8")
+
+            corroborated = _remote_bead_attention_notification(
+                id=original.id,
+                timestamp=original.timestamp,
+                revision=2,
+                summary="Task gate waiting for review [+1]",
+            )
+            corroborated.resurfaced_at = None  # type: ignore[attr-defined]
+            with patch(
+                "sase_telegram.outbound._read_current_notification_snapshot",
+                return_value=[corroborated],
+            ):
+                assert get_unsent_notifications() == []
+            assert LAST_SENT_TEST_FILE.read_text(encoding="utf-8") == sent_cursor
+        finally:
+            from sase.notifications import delivery as delivery_module
+
+            delivery_module._delivery_rules_for_token.cache_clear()
+
     def test_bead_rows_suppressed_with_real_resolver(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
