@@ -64,6 +64,21 @@ def _fake_tag_catalog() -> "Iterator[ProjectTagCatalog]":
 
 
 @pytest.fixture(autouse=True)
+def _isolate_sase_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Point every test at a throwaway SASE home instead of the real ~/.sase.
+
+    Gates, notifications, procs, and projects all resolve from ``SASE_HOME``.
+    sase refuses to resolve the real state home while a test runs, so a test
+    that drops this redirect fails instead of touching live state. The
+    plugin's own ``~/.sase/telegram`` constants are computed at import time,
+    before this fixture runs, so they need their own redirects below.
+    """
+    monkeypatch.setenv("SASE_HOME", str(tmp_path_factory.mktemp("sase-home")))
+
+
+@pytest.fixture(autouse=True)
 def _clear_agent_env_vars(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Clear ambient SASE agent state before every test.
 
