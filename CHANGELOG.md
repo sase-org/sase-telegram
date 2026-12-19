@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.33](https://github.com/sase-org/sase-telegram/compare/v0.4.32...v0.4.33) (2026-12-19)
+
+
+### Bug Fixes
+
+* **telegram:** bound receiver runtime refresh retries ([6a247eb](https://github.com/sase-org/sase-telegram/commit/6a247eb84aa91943b2e75e51841e6a5bae81a53a))
+
 ## [0.4.32](https://github.com/sase-org/sase-telegram/compare/v0.4.31...v0.4.32) (2026-11-29)
 
 
