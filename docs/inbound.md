@@ -77,9 +77,11 @@ the resolved installed code roots for `sase`, `sase_telegram`, and `sase_core_rs
 `__pycache__` / `.pyc` / other interpreter cache churn is ignored). It rechecks that
 generation before every long poll and again immediately after `getUpdates` returns,
 before dispatching. If the generation changed, or a scan fails because the tree is
-mid-update, the receiver stops polling, waits until two consecutive observations agree,
+mid-update, the receiver stops polling, waits up to 30 seconds for two consecutive observations to agree,
 and then `exec`s the canonical `sase_job_tg_inbound --receiver` argv in the same
-environment. Re-exec keeps the existing supervised process slot and concurrency
+environment. If the tree does not settle, it logs one actionable line and exits `75` so
+supervision launches a clean interpreter with current import paths. It does not dispatch
+or advance offsets across refresh. Re-exec keeps the existing supervised process slot and concurrency
 ownership under both the legacy durable-proc supervisor and the service-host
 `restart: on-failure` proc, so a second `getUpdates` consumer is never started. An
 update fetched across that boundary is not offset-advanced; the fresh runtime fetches

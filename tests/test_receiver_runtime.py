@@ -11,6 +11,7 @@ import pytest
 from sase_telegram.receiver_runtime import (
     RuntimeGeneration,
     RuntimeScanError,
+    RuntimeSettleTimeout,
     observe_runtime_generation,
     wait_for_settled_generation,
 )
@@ -200,3 +201,66 @@ def test_missing_package_root_fails_the_scan(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeScanError, match="runtime root missing"):
         _observe(executable, roots)
+
+
+def test_wait_for_settled_times_out_after_permanent_scan_error() -> None:
+    now = [0.0]
+    scans = [0]
+
+    def scan() -> RuntimeGeneration:
+        scans[0] += 1
+        raise RuntimeScanError("runtime root missing: removed package")
+
+    def sleep(delay: float) -> None:
+        now[0] += delay
+
+    with pytest.raises(RuntimeSettleTimeout, match="removed package"):
+        wait_for_settled_generation(
+            scan=scan, sleep=sleep, interval=1, monotonic=lambda: now[0], timeout=3
+        )
+    assert scans[0] == 3
+
+
+def test_wait_for_settled_times_out_when_generations_alternate() -> None:
+    now = [0.0]
+    first = RuntimeGeneration("a", "/receiver", ())
+    second = RuntimeGeneration("b", "/receiver", ())
+
+    def scan() -> RuntimeGeneration:
+        return first if int(now[0]) % 2 == 0 else second
+
+    def sleep(delay: float) -> None:
+        now[0] += delay
+
+    with pytest.raises(RuntimeSettleTimeout, match="kept changing"):
+        wait_for_settled_generation(
+            scan=scan, sleep=sleep, interval=1, monotonic=lambda: now[0], timeout=3
+        )
+
+
+def test_wait_for_settled_error_resets_matching_observation() -> None:
+    stable = RuntimeGeneration("same", "/receiver", ())
+    now = [0.0]
+    queue: list[RuntimeGeneration | Exception] = [
+        stable,
+        RuntimeScanError("temporary missing root"),
+        stable,
+        stable,
+    ]
+
+    def scan() -> RuntimeGeneration:
+        item = queue.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def sleep(delay: float) -> None:
+        now[0] += delay
+
+    assert (
+        wait_for_settled_generation(
+            scan=scan, sleep=sleep, interval=0.25, monotonic=lambda: now[0], timeout=2
+        )
+        is stable
+    )
+    assert queue == []

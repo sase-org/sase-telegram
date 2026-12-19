@@ -27,10 +27,15 @@ _CACHE_DIR_NAMES = frozenset({"__pycache__"})
 _CACHE_DIR_SUFFIXES = (".egg-info", ".dist-info")
 _CACHE_FILE_SUFFIXES = (".pyc", ".pyo")
 SETTLE_INTERVAL_SECONDS = 0.25
+SETTLE_TIMEOUT_SECONDS = 30.0
 
 
 class RuntimeScanError(Exception):
     """The on-disk runtime could not be scanned reliably."""
+
+
+class RuntimeSettleTimeout(TimeoutError):
+    """The runtime did not settle before the refresh deadline."""
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,8 @@ def wait_for_settled_generation(
     scan: Callable[[], RuntimeGeneration] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     interval: float | None = None,
+    monotonic: Callable[[], float] = time.monotonic,
+    timeout: float = SETTLE_TIMEOUT_SECONDS,
 ) -> RuntimeGeneration:
     """Scan until two consecutive observations agree.
 
@@ -106,17 +113,25 @@ def wait_for_settled_generation(
     scanner = scan or observe_runtime_generation
     delay = SETTLE_INTERVAL_SECONDS if interval is None else interval
     previous: RuntimeGeneration | None = None
+    deadline = monotonic() + timeout
+    last_reason = "runtime observations kept changing"
     while True:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise RuntimeSettleTimeout(last_reason)
         try:
             current = scanner()
-        except RuntimeScanError:
+        except RuntimeScanError as exc:
             previous = None
-            sleep(delay)
-            continue
-        if previous is not None and current.digest == previous.digest:
-            return current
-        previous = current
-        sleep(delay)
+            last_reason = str(exc)
+        else:
+            if previous is not None and current.digest == previous.digest:
+                return current
+            previous = current
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise RuntimeSettleTimeout(last_reason)
+        sleep(min(delay, remaining))
 
 
 def _default_package_roots() -> dict[str, Path]:
@@ -255,6 +270,7 @@ __all__ = [
     "SETTLE_INTERVAL_SECONDS",
     "RuntimeGeneration",
     "RuntimeScanError",
+    "RuntimeSettleTimeout",
     "observe_runtime_generation",
     "wait_for_settled_generation",
 ]

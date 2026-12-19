@@ -20,6 +20,7 @@ from sase_telegram.receiver import canonical_receiver_argv, ensure_receiver_runn
 from sase_telegram.receiver_runtime import (
     RuntimeGeneration,
     RuntimeScanError,
+    RuntimeSettleTimeout,
     observe_runtime_generation,
     wait_for_settled_generation,
 )
@@ -598,7 +599,12 @@ def _runtime_requires_refresh(baseline: RuntimeGeneration) -> bool:
 
 def _refresh_receiver_runtime() -> int:
     """Wait for a settled generation, then re-exec the canonical receiver."""
-    settled = wait_for_settled_generation(scan=observe_runtime_generation)
+    try:
+        settled = wait_for_settled_generation(scan=observe_runtime_generation)
+    except RuntimeSettleTimeout as exc:
+        reason = " ".join(str(exc).split())
+        log.error("Telegram receiver runtime did not settle within 30s: %s", reason)
+        return 75
     log.info(
         "Refreshing Telegram receiver runtime (generation=%s)",
         settled.digest,
