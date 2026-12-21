@@ -48,8 +48,22 @@ _KNOWN_SECTIONS = {
 }
 
 
+_CHILD_SUBSECTIONS = {
+    "PHASES": "Phases",
+    "CHILD EPICS": "Child Epics",
+}
+
+_STRUCTURAL_SECTIONS = frozenset({"PARENT", "CHILDREN", "DEPENDS ON", "BLOCKS", "FLAG"})
+
+
 def _is_section_header(line: str) -> str | None:
-    """Return the canonical section name if *line* is a section header."""
+    """Return the canonical section name if *line* is a section header.
+
+    Only a line starting at column 0 can be a header: the CLI indents every
+    section body, so an ALL-CAPS line inside task text must stay body text.
+    """
+    if not line or line[0] in (" ", "\t"):
+        return None
     stripped = line.strip()
     if not stripped or stripped != stripped.upper():
         return None
@@ -209,6 +223,11 @@ def bead_show_to_markdown(raw: str) -> str:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
+        if current_section == "CHILDREN" and stripped in _CHILD_SUBSECTIONS:
+            out.append("")
+            out.append(f"### {_CHILD_SUBSECTIONS[stripped]}")
+            i += 1
+            continue
         section_name = _is_section_header(line) if stripped else None
         if section_name:
             if current_section in {"DESCRIPTION", "NOTES", "PLAN"} or (
@@ -230,7 +249,7 @@ def bead_show_to_markdown(raw: str) -> str:
             continue
 
         if not stripped:
-            if current_section in {"DESCRIPTION", "NOTES", "PLAN"}:
+            if current_section is not None and current_section not in _STRUCTURAL_SECTIONS:
                 text_buf.append("")
             i += 1
             continue

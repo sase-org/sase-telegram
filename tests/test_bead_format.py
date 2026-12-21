@@ -166,6 +166,80 @@ def test_parent_without_title() -> None:
     assert "- ↑ `unknown-parent-id`" in md
 
 
+def test_indented_caps_line_stays_in_description() -> None:
+    raw = dedent(
+        """\
+        ○ sase-9 · T   [OPEN]
+        Type: task · Owner: x@y
+
+        DESCRIPTION
+          first para
+
+          NOTE THIS IS NOT A HEADER
+          second para
+        """
+    )
+    md = bead_show_to_markdown(raw)
+    assert md.count("## Description") == 1
+    assert "## Note This Is Not A Header" not in md
+    assert "first para\n\nNOTE THIS IS NOT A HEADER\nsecond para" in md
+
+
+def test_children_phases_subsections() -> None:
+    raw = dedent(
+        """\
+        ◐ sase-229 · Epic   [IN_PROGRESS]
+        Type: plan · Owner: x@y
+
+        CHILDREN
+          PHASES
+            ◐ sase-229.5: Parse bead sections safely   [IN_PROGRESS]
+          CHILD EPICS
+            ○ sase-230: Other epic   [OPEN]
+        """
+    )
+    md = bead_show_to_markdown(raw)
+    assert "## Children" in md
+    assert "### Phases" in md
+    assert "### Child Epics" in md
+    assert "- ◐ `sase-229.5` — Parse bead sections safely _(IN_PROGRESS)_" in md
+    assert "- ○ `sase-230` — Other epic _(OPEN)_" in md
+
+
+def test_indented_phases_outside_children_stays_body_text() -> None:
+    raw = dedent(
+        """\
+        ○ sase-9 · T   [OPEN]
+        Type: task · Owner: x@y
+
+        DESCRIPTION
+          text here
+            PHASES
+          more text
+        """
+    )
+    md = bead_show_to_markdown(raw)
+    assert "### Phases" not in md
+    assert "PHASES" in md
+
+
+def test_unknown_section_keeps_blank_lines() -> None:
+    raw = dedent(
+        """\
+        ○ sase-1 · Something   [OPEN]
+        Type: phase · Owner: x@y
+
+        BOB TASK
+          first para
+
+          second para
+        """
+    )
+    md = bead_show_to_markdown(raw)
+    assert "## Bob Task" in md
+    assert "first para\n\nsecond para" in md
+
+
 def test_description_multiline_reflow() -> None:
     raw = dedent(
         """\
