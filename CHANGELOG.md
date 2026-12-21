@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.34](https://github.com/sase-org/sase-telegram/compare/v0.4.33...v0.4.34) (2026-12-21)
+
+
+### Features
+
+* **telegram:** parse bead sections with column-0 headers and subsection support ([59ec2dd](https://github.com/sase-org/sase-telegram/commit/59ec2dd9621ccc281452c7f23e3015ae6809f702))
+
 ## [0.4.33](https://github.com/sase-org/sase-telegram/compare/v0.4.32...v0.4.33) (2026-12-19)
 
 
