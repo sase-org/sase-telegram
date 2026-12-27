@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.38](https://github.com/sase-org/sase-telegram/compare/v0.4.37...v0.4.38) (2026-12-27)
+
+
+### Features
+
+* **telegram:** ask before late launches and add sase telegram doctor ([18cc020](https://github.com/sase-org/sase-telegram/commit/18cc020bfd32234848a3e41bce6c79585fe26a1f))
+
 ## [0.4.37](https://github.com/sase-org/sase-telegram/compare/v0.4.36...v0.4.37) (2026-12-27)
 
 
