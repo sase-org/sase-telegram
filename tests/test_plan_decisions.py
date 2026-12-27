@@ -1530,6 +1530,29 @@ def test_launch_failure_claim_only_for_recorded_coder_failure(
     assert launch_failed_text("base").endswith("coder could not start · retry")
 
 
+def test_open_choice_hides_copy_buttons_until_it_closes(gate_home: Path) -> None:
+    """An open choice is modal, so nothing sits below its Back button."""
+    from dataclasses import replace
+
+    from sase_telegram.decision_callbacks import apply_decision_token
+
+    notification = _tale_notification(gate_home, "telegram-choice-copy")
+    prefix = notification.id[:8]
+    view = load_gate_view(notification.action_data, expected_kind="plan")
+    assert view.copy_items == ()
+    view = replace(view, copy_items=(SimpleNamespace(text="ls -la", label="List"),))
+    revision = view.review_revision
+
+    opened, _, _ = apply_decision_token(view, load_progress(view), f"d0>r{revision}")
+    rows = render_gate_keyboard(prefix, view, opened).inline_keyboard
+    assert rows[-1][0].text == "↩ Back"
+    assert not any(button.copy_text for row in rows for button in row)
+
+    closed, _, _ = apply_decision_token(view, opened, f"d0=k1r{revision}")
+    rows = render_gate_keyboard(prefix, view, closed).inline_keyboard
+    assert rows[-1][0].copy_text.text == "ls -la"
+
+
 def test_keyboard_exact_rows_tokens_and_style(gate_home: Path) -> None:
     """Pin decision keyboard rows, tokens, success style, and byte budget."""
     from sase_telegram import callback_data as _cb

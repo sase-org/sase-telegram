@@ -187,7 +187,7 @@ and callback handling without another Telegram action allowlist.
 | Plan Approval | Static Decisions sheet + ordered Properties card (decision bookkeeping hidden) + plan body + optional model/agent label | Decision rows + `✅ Tale · defaults` / `✅ Tale · N changes` (`✅ Epic · …` for epics) + `↺ Reset` + `↻ Refresh review` on stale + Reject + Feedback (reply to review) |
 | HITL Request | Request notes | Accept, Reject, Feedback |
 | User Question | Question text + options | One button per option + Custom |
-| Generic Gate (including Task Triage and Custom Gate) | Notes + inline Markdown preview | One button per declared branch, plus a "with feedback" button for a branch whose selection declares `feedback: optional` |
+| Generic Gate (including Task Triage and Custom Gate) | Notes + long declared snippets + inline Markdown preview | One button per declared branch, plus a "with feedback" button for a branch whose selection declares `feedback: optional`, then copy buttons for declared snippets |
 | Workflow Complete | Summary, optional PR URL, prompt snippet + attachments | Fork (copy-text) |
 | Agent Launched | Provider/model, workspace number, prompt snippet | Fork, Wait, Kill, Retry |
 | Agent Killed | Termination confirmation | Redo |
@@ -201,6 +201,20 @@ When a decision plan settles here or on another surface, the review message is e
 Quiet auto receipts: plan-decision `%auto` notifications tagged `plan_decisions_receipt` are delivered with `disable_notification=True`; other silent rows stay suppressed, and muted/read filtering is preserved.
 
 Plan PDFs prepend a Decisions table before Properties/body with decision callouts as labelled blockquotes; every branch is retained.
+
+#### Copying from a gate
+
+A custom gate can declare exact values in `presentation.copy`. Each one of up to 256 characters, Telegram's limit for a
+copy button, becomes a `📋` button below the decisions. The buttons are part of the gate's keyboard, so they stay when a
+tap redraws it, and copying never answers the gate. An open plan choice hides them until it closes.
+
+Longer values are printed as code blocks under **Copyable**, whole or not at all. Values that do not fit in the message
+are counted in a line such as `2 snippets are only in the TUI`. Notes keep their place first, and the preview shrinks to
+make room. An installed sase that does not support declared snippets shows no copy buttons.
+
+Backtick text in the notes of any gate, inline or in a closed ` ``` ` fence, is sent as code, so a tap copies it. It is
+sent exactly as written: Patch and project names are shortened only outside code. An unmatched backtick stays a plain
+character. Other notifications still show backticks as text.
 
 ### Attachments
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,8 @@ from sase.notification_gates.models import (
     GateOption,
 )
 from sase.notification_gates.registry import adapter_for_kind
+
+log = logging.getLogger(__name__)
 
 PROGRESS_FILENAME = "telegram_gate_progress.json"
 
@@ -34,6 +38,8 @@ class GateView:
     branches: tuple[tuple[str, ...], ...]
     decisions: tuple[dict[str, Any], ...] = ()
     review_revision: int = 1
+    copy_items: tuple[Any, ...] = ()
+    copy_unavailable: int = 0
 
 
 @dataclass(frozen=True)
@@ -127,6 +133,7 @@ def load_gate_view(
         raise GateError("invalid_request", "branches", "gate has invalid branches")
     decisions = _frozen_decisions(envelope)
     review_revision = _envelope_revision(envelope)
+    copy_items, copy_unavailable = _declared_copy(envelope)
     return GateView(
         bundle_path=bundle_path,
         request_id=str(envelope.get("request_id") or bundle_path.name),
@@ -136,6 +143,8 @@ def load_gate_view(
         branches=branches,
         decisions=decisions,
         review_revision=review_revision,
+        copy_items=copy_items,
+        copy_unavailable=copy_unavailable,
     )
 
 
@@ -152,6 +161,25 @@ def _frozen_decisions(envelope: Mapping[str, Any]) -> tuple[dict[str, Any], ...]
         if isinstance(item, dict):
             kept.append({str(key): value for key, value in item.items()})
     return tuple(kept)
+
+
+def _declared_copy(envelope: Mapping[str, Any]) -> tuple[tuple[Any, ...], int]:
+    """Return the gate's declared snippets and how many could not be read.
+
+    An installed sase without declared gate snippets has none to offer.
+    Copying is a convenience, so a failed read never costs a gate its controls.
+    """
+    try:
+        gate_copy = import_module("sase.notification_gates.gate_copy")
+        declared_gate_copy = gate_copy.declared_gate_copy
+    except (ImportError, AttributeError):
+        return (), 0
+    try:
+        display = declared_gate_copy(envelope)
+        return tuple(display.items), int(display.unavailable)
+    except Exception:
+        log.warning("Could not read the gate's declared snippets", exc_info=True)
+        return (), 0
 
 
 def _envelope_revision(envelope: Mapping[str, Any]) -> int:

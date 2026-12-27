@@ -85,6 +85,8 @@ for existing SASE configurations.
 - **macro expansion** — agent prompts expand macro references (e.g. `#mentor`)
 - **Multi-model directives** — use `%{%m:opus | %m:sonnet}` to launch the same prompt across multiple models
 - **Copy-text buttons** — Fork, Wait, Retry, Redo, plan, and Patch buttons copy pre-filled text to your clipboard
+- **Copyable gates** — values a custom gate declares get copy buttons below its decisions, and backtick text in gate
+  notes is tappable code ([details](docs/outbound.md#copying-from-a-gate))
 - **Photo/document handling** — send photos, albums, or image documents to launch agents with visual context
 - **Slash commands** — built-in agent-management commands plus user-defined commands from `telegram.commands`, all registered with `set_my_commands` so they show up in the chat input UI
 - **Kinship views** — `/show` indexes clans, sessions, and tribes; `/show <ref>` opens rich agent or group status with mobile drill-down and refresh buttons

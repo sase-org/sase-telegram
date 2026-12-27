@@ -8,6 +8,7 @@ from inspect import signature
 import json
 from pathlib import Path
 import shutil
+import sys
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -425,6 +426,83 @@ def test_custom_gate_renders_expanded_group_with_compact_callbacks_and_fallback(
     notification.action_data["bundle_path"] = str(gate_home / "missing")
     _, fallback_keyboard, _ = format_notification(notification)
     assert fallback_keyboard is None
+
+
+def _copy_spec(request_id: str) -> dict[str, object]:
+    spec = _custom_spec(request_id=request_id)
+    presentation = spec["presentation"]
+    assert isinstance(presentation, dict)
+    presentation["copy"] = [
+        {"label": "Check sign-in", "text": "claude auth status"},
+        {"label": "Long command", "text": "echo " + "x" * 300},
+    ]
+    return spec
+
+
+def test_declared_snippets_survive_a_redraw_and_leave_decisions_alone(
+    gate_home: Path,
+) -> None:
+    plain = create_gate(_custom_spec(request_id="telegram-copy-plain"))
+    result = create_gate(_copy_spec("telegram-copy"))
+    notification = _notification(result, action="CustomGate", sender="safety-agent")
+    prefix = notification.id[:8]
+    action = _pending(notification)
+    pending_actions.add(prefix, action)
+
+    text, keyboard, _ = format_notification(notification)
+    assert keyboard is not None
+    assert f"```\necho {'x' * 300}\n```" in text
+    *decisions, copy_row = keyboard.inline_keyboard
+    assert [(b.text, b.copy_text.text) for b in copy_row] == [
+        ("📋 Check sign-in", "claude auth status")
+    ]
+
+    # The same gate without snippets sends the same callbacks.
+    plain_notification = _notification(
+        plain, action="CustomGate", sender="safety-agent"
+    )
+    _, plain_keyboard, _ = format_notification(plain_notification)
+    assert plain_keyboard is not None
+    assert [b.callback_data for row in decisions for b in row] == [
+        data.replace(plain_notification.id[:8], prefix)
+        for data in _button_data(plain_keyboard)
+    ]
+
+    with (
+        patch("inbound_namespace.INBOUND.telegram_client.answer_callback_query"),
+        patch(
+            "inbound_namespace.INBOUND.telegram_client.edit_message_reply_markup"
+        ) as edit,
+    ):
+        _handle_callback(_callback(f"gate:{prefix}:x2"), {prefix: action})
+        redrawn = edit.call_args.kwargs["reply_markup"].inline_keyboard
+        assert redrawn[2][0].text == "☑️ 🩺 Verify health"
+        assert redrawn[-1] == copy_row
+
+        _handle_callback(_callback(f"gate:{prefix}:s0"), {prefix: action})
+
+    response = json.loads(
+        (Path(result.bundle_path) / "response.json").read_text(encoding="utf-8")
+    )
+    assert response["selected_option_ids"] == ["proceed", "audit", "verify"]
+
+
+def test_older_sase_shows_the_gate_without_copy_buttons(
+    gate_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = create_gate(_copy_spec("telegram-copy-older"))
+    notification = _notification(result, action="CustomGate", sender="safety-agent")
+    # None in sys.modules makes the import fail as it does when it is absent.
+    monkeypatch.setitem(sys.modules, "sase.notification_gates.gate_copy", None)
+
+    text, keyboard, _ = format_notification(notification)
+
+    assert keyboard is not None
+    assert "Copyable" not in text
+    assert _button_data(keyboard) == [
+        f"gate:{notification.id[:8]}:{token}"
+        for token in ("x0", "x1", "x2", "s0", "f0", "c1")
+    ]
 
 
 def test_task_triage_outbound_renders_tracks_attaches_and_launches(

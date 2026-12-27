@@ -53,6 +53,9 @@ NOTES_TRUNCATION_THRESHOLD = 3500
 # Content longer than this is wrapped in an expandable blockquote (Bot API 7.4+)
 EXPANDABLE_THRESHOLD = 500
 
+# Telegram's limit for the text one copy button can hold
+COPY_TEXT_MAX = 256
+
 # Max chars of prompt text to display in workflow-complete messages
 PROMPT_DISPLAY_MAX = 1000
 
@@ -111,6 +114,14 @@ _MARKDOWN_V2_SPECIAL = r"_*[]()~`>#+-=|{}.!"
 
 # Matches ``` code blocks in MarkdownV2 output (language specifier optional)
 _CODE_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)\n```", re.DOTALL)
+
+# Matches code in gate notes: a closed ``` fence, or backtick runs of one length
+# around text on a single line. Anything else keeps its backticks as text.
+_NOTE_CODE_RE = re.compile(
+    r"^ {0,3}(?P<fence>`{3,})[^`\n]*\n(?P<block>[\s\S]*?)\n {0,3}(?P=fence)`*[ \t]*$"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?P<code>[^\n]+?)(?<!`)(?P=ticks)(?!`)",
+    re.MULTILINE,
+)
 
 # Regex for inline markdown formatting (order matters: code > bold > italic > link)
 _INLINE_PATTERN = re.compile(
@@ -454,12 +465,70 @@ def _format_notes_text(
     """
     text = display_cl_names_in_text("\n".join(notes))
     use_blockquote = len(text) > EXPANDABLE_THRESHOLD
-    if len(text) > max_length:
-        text = text[:max_length] + "\n\n... (see TUI for full output)"
+    text = _truncate_notes(text, max_length)
     escaped = escape_markdown_v2(text)
     if use_blockquote:
         return _wrap_expandable_blockquote(escaped)
     return escaped
+
+
+def _truncate_notes(text: str, max_length: int) -> str:
+    if len(text) <= max_length:
+        return text
+    return text[:max_length] + "\n\n... (see TUI for full output)"
+
+
+def _format_gate_notes(notes: list[str]) -> str:
+    """Format gate notes like other notes, with their code tappable to copy.
+
+    Code is found after truncation, so a span the cut broke stays plain text.
+    """
+    text = _gate_notes_display_text(notes)
+    return _render_gate_notes(
+        _truncate_notes(text, NOTES_TRUNCATION_THRESHOLD),
+        quoted=len(text) > EXPANDABLE_THRESHOLD,
+    )
+
+
+def _gate_notes_display_text(notes: list[str]) -> str:
+    """Join gate notes, humanizing names everywhere except inside code.
+
+    Code is there to be copied, so it must stay exactly what the author wrote.
+    """
+    text = "\n".join(notes)
+    parts: list[str] = []
+    pos = 0
+    for match in _NOTE_CODE_RE.finditer(text):
+        parts.append(display_cl_names_in_text(text[pos : match.start()]))
+        parts.append(match.group(0))
+        pos = match.end()
+    parts.append(display_cl_names_in_text(text[pos:]))
+    return "".join(parts)
+
+
+def _render_gate_notes(text: str, *, quoted: bool) -> str:
+    """Escape gate notes for MarkdownV2, turning backtick text into code."""
+    parts: list[str] = []
+    pos = 0
+    for match in _NOTE_CODE_RE.finditer(text):
+        block, code = match.group("block"), match.group("code")
+        content = block if block is not None else code
+        if not content.strip():
+            continue
+        parts.append(escape_markdown_v2(text[pos : match.start()]))
+        if block is not None:
+            parts.append(f"```\n{_escape_code_entity(block)}\n```")
+        else:
+            # As in Markdown, one space of padding is not part of the code.
+            if code.startswith(" ") and code.endswith(" "):
+                code = code[1:-1]
+            parts.append(f"`{_escape_code_entity(code)}`")
+        pos = match.end()
+    parts.append(escape_markdown_v2(text[pos:]))
+    rendered = "".join(parts)
+    if quoted:
+        return _wrap_expandable_blockquote(_code_blocks_to_inline(rendered))
+    return rendered
 
 
 def _read_plan_document(
@@ -823,22 +892,21 @@ def _render_plan_body(body: str, max_length: int | None = None) -> str:
     return best_preview
 
 
-def _format_plan_notes(notes: list[str], max_length: int) -> str:
-    """Render plan-review notes within their share of the message budget."""
+def _fit_gate_notes(notes: list[str], max_length: int) -> str:
+    """Render gate notes within their share of the message budget."""
     if max_length <= 0 or not notes:
         return ""
-    full = _format_notes_text(notes)
+    full = _format_gate_notes(notes)
     if len(full) <= max_length:
         return full
 
-    raw = display_cl_names_in_text("\n".join(notes))
+    raw = _gate_notes_display_text(notes)
     use_blockquote = len(raw) > EXPANDABLE_THRESHOLD
     marker = "... (see TUI for full output)"
 
     def render_prefix(prefix: str) -> str:
         preview = f"{prefix.rstrip()}\n\n{marker}" if prefix.rstrip() else marker
-        escaped = escape_markdown_v2(preview)
-        return _wrap_expandable_blockquote(escaped) if use_blockquote else escaped
+        return _render_gate_notes(preview, quoted=use_blockquote)
 
     marker_only = render_prefix("")
     if len(marker_only) > max_length:
@@ -888,7 +956,7 @@ def _format_plan_properties_preview(
         - body_reserve
         - separators,
     )
-    notes_text = _format_plan_notes(
+    notes_text = _fit_gate_notes(
         notes,
         min(_PLAN_NOTES_MAX_LENGTH, notes_budget),
     )
@@ -946,7 +1014,7 @@ def _format_plan_with_decision_sheet(
         - body_reserve
         - separators,
     )
-    notes_text = _format_plan_notes(notes, min(_PLAN_NOTES_MAX_LENGTH, notes_budget))
+    notes_text = _fit_gate_notes(notes, min(_PLAN_NOTES_MAX_LENGTH, notes_budget))
     prefix = _join_message_sections(header_text, notes_text, sheet)
     property_budget = MAX_MESSAGE_LENGTH - len(prefix) - 2
     if full_body:
@@ -1177,6 +1245,9 @@ def render_gate_keyboard(
     For decision plans, decision rows render above the AND controls, the
     primary button shows the short summary, and every verdict/AND token
     carries the displayed revision.
+
+    Copy buttons for declared snippets come last, below every decision. They
+    are part of the keyboard itself, so each redraw keeps them.
     """
     progress = progress or initial_progress(view)
     rows: list[list[InlineKeyboardButton]] = []
@@ -1374,6 +1445,7 @@ def render_gate_keyboard(
         rows.append(submit_row)
 
     flush_singletons()
+    rows.extend(_copy_button_rows(view.copy_items))
     return InlineKeyboardMarkup(rows)
 
 
@@ -1473,15 +1545,15 @@ def _format_gate(
     sender = escape_markdown_v2(display_cl_name(n.sender))
     title = escape_markdown_v2(_generic_gate_title(adapter.action))
     header = f"{icon} *{title}*\n*From:* {sender}"
-    notes = _format_notes_text(n.notes)
-    text = _join_message_sections(header, notes)
     try:
         view = load_gate_view(n.action_data, expected_kind=adapter.kind)
     except Exception:
+        text = _join_message_sections(header, _format_gate_notes(n.notes))
         unavailable = escape_markdown_v2(
             "Controls unavailable: the gate request could not be read."
         )
         return _join_message_sections(text, f"⚠️ _{unavailable}_"), None, list(n.files)
+    text = _format_gate_body(header, n.notes, view)
 
     preview_content = ""
     preview_path = n.action_data.get("preview_path")
@@ -1494,6 +1566,56 @@ def _format_gate(
     progress = load_progress(view)
     keyboard = render_gate_keyboard(_notif_prefix(n), view, progress)
     return text, keyboard, list(n.files)
+
+
+def _format_gate_body(header: str, notes: list[str], view: GateView) -> str:
+    """Join a gate's header, notes and long snippets within the message budget.
+
+    Notes come before snippets, but leave room to say which are missing.
+    """
+    reserved = _gate_copy_section(view, 0)
+    notes_text = _fit_gate_notes(
+        notes, MAX_MESSAGE_LENGTH - len(_join_message_sections(header, reserved)) - 2
+    )
+    text = _join_message_sections(header, notes_text)
+    section = _gate_copy_section(view, MAX_MESSAGE_LENGTH - len(text) - 2)
+    return _join_message_sections(text, section)
+
+
+def _gate_copy_section(view: GateView, budget: int) -> str:
+    """Print the snippets a button cannot hold, for as many as fit *budget*.
+
+    A snippet is printed whole or not at all: part of a command looks complete
+    once it is copied. The rest are counted, even when nothing fits.
+    """
+    blocks = [
+        _copy_item_block(item)
+        for item in view.copy_items
+        if len(item.text) > COPY_TEXT_MAX
+    ]
+    notices = (
+        [_copy_unavailable_notice(view.copy_unavailable)]
+        if view.copy_unavailable
+        else []
+    )
+    section = _copyable_section([*blocks, *notices])
+    if len(section) <= budget:
+        return section
+
+    kept: list[str] = []
+    for block in blocks:
+        candidate = [*kept, block, _tui_only_notice(len(blocks)), *notices]
+        if len(_copyable_section(candidate)) <= budget:
+            kept.append(block)
+    if omitted := len(blocks) - len(kept):
+        notices.insert(0, _tui_only_notice(omitted))
+    return _copyable_section([*kept, *notices])
+
+
+def _tui_only_notice(count: int) -> str:
+    snippets = "1 snippet is" if count == 1 else f"{count} snippets are"
+    notice = f"{snippets} only in the TUI (too long for this message)."
+    return f"_{escape_markdown_v2(notice)}_"
 
 
 def _format_preview_message(header: str, preview_content: str) -> str:
@@ -1517,16 +1639,18 @@ def _format_preview_message(header: str, preview_content: str) -> str:
         block = _wrap_expandable_blockquote(converted[:trunc_pos] + suffix)
         text = f"{header}\n\n{block}"
         if len(text) <= MAX_MESSAGE_LENGTH:
-            break
+            return text
         target = int(target * 0.8)
-    return text
+    # No room left for a useful preview; the attachment still has all of it.
+    text = f"{header}{suffix}"
+    return text if len(text) <= MAX_MESSAGE_LENGTH else header
 
 
 def _format_plan_approval(
     n: Notification,
 ) -> tuple[str, InlineKeyboardMarkup | None, list[str]]:
     prefix = _notif_prefix(n)
-    notes_text = _format_notes_text(n.notes)
+    notes_text = _format_gate_notes(n.notes)
     attachments: list[str] = []
 
     plan_content = ""
@@ -1665,7 +1789,7 @@ def _format_launch_approval(
     if request_id:
         details.append(f"*Request:* `{_escape_code_entity(str(request_id))}`")
     if not details and n.notes:
-        details.append(_format_notes_text(n.notes))
+        details.append(_format_gate_notes(n.notes))
 
     header = "🚀 *Launch Approval*"
     if details:
@@ -1698,7 +1822,7 @@ def _format_launch_approval(
 
 def _format_hitl(n: Notification) -> tuple[str, InlineKeyboardMarkup | None, list[str]]:
     prefix = _notif_prefix(n)
-    notes_text = _format_notes_text(n.notes)
+    notes_text = _format_gate_notes(n.notes)
     text = f"{_notification_gate_icon(n)} *HITL Request*\n\n{notes_text}"
 
     if not n.action_data.get("bundle_path"):
@@ -1766,12 +1890,15 @@ def _copy_button_label(item: Any) -> str:
     return f"📋 {value}"
 
 
-def _copy_button_rows(items: list[Any]) -> list[list[InlineKeyboardButton]]:
+def _copy_button_rows(items: Sequence[Any]) -> list[list[InlineKeyboardButton]]:
+    """Return copy buttons for the items short enough for one, in order."""
     rows: list[list[InlineKeyboardButton]] = []
     pending: InlineKeyboardButton | None = None
     pending_short = False
 
     for item in items:
+        if len(item.text) > COPY_TEXT_MAX:
+            continue
         label = item.label if isinstance(item.label, str) and item.label else item.text
         button = InlineKeyboardButton(
             _copy_button_label(item),
@@ -1792,6 +1919,21 @@ def _copy_button_rows(items: list[Any]) -> list[list[InlineKeyboardButton]]:
     return rows
 
 
+def _copy_item_block(item: Any) -> str:
+    """Return one item as a complete code block under its label."""
+    label = item.label if isinstance(item.label, str) and item.label else ""
+    prefix = f"• {escape_markdown_v2(label)}\n" if label else "• "
+    return f"{prefix}```\n{_escape_code_entity(item.text)}\n```"
+
+
+def _copy_unavailable_notice(count: int) -> str:
+    return f"_{escape_markdown_v2(f'{count} copyable item(s) unavailable.')}_"
+
+
+def _copyable_section(lines: list[str]) -> str:
+    return "*Copyable*\n" + "\n".join(lines) if lines else ""
+
+
 def _question_copy_section(
     question_text: str,
     items: list[Any],
@@ -1799,18 +1941,13 @@ def _question_copy_section(
 ) -> str | None:
     lines: list[str] = []
     for item in items:
-        if len(item.text) <= 256 and item.text in question_text:
+        if len(item.text) <= COPY_TEXT_MAX and item.text in question_text:
             continue
-        label = item.label if isinstance(item.label, str) and item.label else ""
-        prefix = f"• {escape_markdown_v2(label)}\n" if label else "• "
-        lines.append(f"{prefix}```\n{_escape_code_entity(item.text)}\n```")
+        lines.append(_copy_item_block(item))
 
     if unavailable:
-        note = escape_markdown_v2(f"{unavailable} copyable item(s) unavailable.")
-        lines.append(f"_{note}_")
-    if not lines:
-        return None
-    return "*Copyable*\n" + "\n".join(lines)
+        lines.append(_copy_unavailable_notice(unavailable))
+    return _copyable_section(lines) or None
 
 
 def render_question_message(
@@ -1883,8 +2020,7 @@ def render_question_message(
             ]
         )
 
-    short_items = [item for item in copy_items if len(item.text) <= 256]
-    buttons.extend(_copy_button_rows(short_items))
+    buttons.extend(_copy_button_rows(copy_items))
 
     return text, InlineKeyboardMarkup(buttons)
 
