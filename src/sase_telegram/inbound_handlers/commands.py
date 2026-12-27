@@ -20,6 +20,7 @@ from sase_telegram.custom_commands import (
 )
 from sase_telegram.formatting import markdown_to_telegram_v2
 from sase_telegram.group import load_group
+from sase_telegram.inbound_handlers.group_messages import _send_group_reply
 from sase_telegram.inbound_handlers.update_command import _handle_update_command
 from sase_telegram.inbound_handlers.macro_commands import (
     _handle_changes_command,
@@ -173,8 +174,21 @@ def _handle_command(
 ) -> None:
     """Dispatch a slash command (e.g. '/kill agent') to the appropriate handler."""
     parts = text.split(None, 1)
-    command = parts[0][1:].split("@")[0].lower()  # strip prefix and @bot suffix
+    name, _, bot = parts[0][1:].partition("@")  # strip prefix and @bot suffix
+    command = name.lower()
     args = parts[1] if len(parts) > 1 else ""
+
+    # A reply or a tag can bring a command here that names another bot.
+    group = load_group() if bot else None
+    if group is not None and group.machine_for_tag(bot) != group.me:
+        _send_group_reply(
+            group.chat_id,
+            getattr(message, "message_id", None),
+            f"Nothing ran. Your message came to {group.me.name}, but "
+            f"<code>{html.escape(parts[0])}</code> names another bot. Use "
+            f"<code>/{html.escape(name)}</code> to run it on {group.me.name}.",
+        )
+        return
 
     if command == "kill":
         _handle_kill_command(args)

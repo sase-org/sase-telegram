@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 from sase_telegram import credentials, telegram_client
+from sase_telegram.group import Group, MessageFacts, Route, load_group
 from sase_telegram.inbound import (
     IMAGES_DIR,
     build_image_prompt,
@@ -21,6 +22,13 @@ from sase_telegram.inbound_handlers.common import (
     _telegram_agent_launches_disabled,
     _context_chat_id,
     _message_id,
+)
+from sase_telegram.inbound_handlers.group_messages import (
+    _explain_nothing_ran,
+    _message_facts,
+    _point_to_group,
+    _route_message,
+    _show_seen,
 )
 from sase_telegram.inbound_handlers.project_context import _record_project_context
 from sase_telegram.inbound_handlers.agent_launch import _launch_agent
@@ -86,14 +94,15 @@ def _save_media_groups(groups: dict[str, Any]) -> None:
         log.warning("Failed to save Telegram media groups", exc_info=True)
 
 
-def _message_caption(message: Any) -> str | None:
-    caption = getattr(message, "caption", None)
-    if not caption:
-        return None
-    caption = reconstruct_code_markers(
-        caption,
-        getattr(message, "caption_entities", None),
-    )
+def _message_caption(message: Any, routed: Route | None = None) -> str | None:
+    """Return the caption for a launch, without a tag that *routed* removed."""
+    if routed is not None:
+        caption = routed.text
+    else:
+        caption = reconstruct_code_markers(
+            getattr(message, "caption", None) or "",
+            getattr(message, "caption_entities", None),
+        )
     caption = normalize_launch_macro_at_refs(caption)
     return caption if caption.strip() else None
 
@@ -197,6 +206,12 @@ def _stage_media_group_image(message: Any, kind: str) -> bool:
     caption = _message_caption(message)
     if caption and not group.get("caption"):
         group["caption"] = caption
+    # The caption sits on one photo, so who acts is decided on the whole album.
+    facts = _message_facts(message)
+    group["is_reply"] = bool(group.get("is_reply")) or facts.is_reply
+    group["has_thread_id"] = bool(group.get("has_thread_id")) or facts.has_thread_id
+    if facts.replied_to_username and not group.get("replied_to_username"):
+        group["replied_to_username"] = facts.replied_to_username
 
     items = group.get("items")
     if not isinstance(items, list):
@@ -210,6 +225,43 @@ def _stage_media_group_image(message: Any, kind: str) -> bool:
 
     groups[key] = group
     _save_media_groups(groups)
+    return True
+
+
+def _claim_media_group(staged: dict[str, Any], group: Group | None) -> bool:
+    """Return whether this machine launches a complete album.
+
+    In a group every machine staged it. The rules pick one, which takes the
+    tag out of the caption; the others drop the album without downloading it.
+    """
+    items = _media_group_items(staged)
+    if group is None or not items:
+        return True
+    chat_id = str(staged.get("chat_id"))
+    message_id = items[0].get("message_id")
+    if chat_id != group.chat_id:
+        _point_to_group(group, chat_id=chat_id, message_id=message_id)
+        return False
+
+    caption = staged.get("caption")
+    username = staged.get("replied_to_username")
+    facts = MessageFacts(
+        text=caption if isinstance(caption, str) else "",
+        is_reply=bool(staged.get("is_reply")),
+        replied_to_username=username if isinstance(username, str) else None,
+        has_thread_id=bool(staged.get("has_thread_id")),
+        has_media=True,
+    )
+    routed = _route_message(facts, group)
+    if not routed.acts:
+        log.info("Leaving a Telegram album to another machine")
+        return False
+    if _explain_nothing_ran(
+        routed, facts, group, chat_id=chat_id, message_id=message_id
+    ):
+        return False
+    _show_seen(chat_id, message_id)
+    staged["caption"] = routed.text
     return True
 
 
@@ -269,7 +321,10 @@ def _launch_media_group(group: dict[str, Any]) -> None:
 
 
 def _flush_ready_media_groups() -> int:
-    """Launch staged media groups whose quiet window has elapsed."""
+    """Launch staged media groups whose quiet window has elapsed.
+
+    Returns how many this machine launched.
+    """
     if _telegram_agent_launches_disabled():
         return 0
 
@@ -286,11 +341,14 @@ def _flush_ready_media_groups() -> int:
             last_seen_at = 0.0
         if now - last_seen_at >= _MEDIA_GROUP_QUIET_SECONDS:
             ready_keys.append(key)
+    if not ready_keys:
+        return 0
 
+    shared_group = load_group()
     flushed = 0
     for key in ready_keys:
         group = groups.get(key)
-        if isinstance(group, dict):
+        if isinstance(group, dict) and _claim_media_group(group, shared_group):
             _launch_media_group(group)
             flushed += 1
         groups.pop(key, None)
@@ -299,7 +357,7 @@ def _flush_ready_media_groups() -> int:
     return flushed
 
 
-def _handle_photo_message(message: Any) -> None:
+def _handle_photo_message(message: Any, routed: Route | None = None) -> None:
     """Handle a photo message: download and launch agent."""
     if _telegram_agent_launches_disabled():
         log.info("Ignoring Telegram photo launch because agent launches are disabled")
@@ -320,18 +378,12 @@ def _handle_photo_message(message: Any) -> None:
         telegram_client.send_message(chat_id, f"Failed to download photo: {e}")
         return
 
-    caption = (
-        reconstruct_code_markers(message.caption, message.caption_entities)
-        if message.caption
-        else message.caption
-    )
-    caption = normalize_launch_macro_at_refs(caption) if caption else caption
-    prompt = build_photo_prompt(dest, caption)
+    prompt = build_photo_prompt(dest, _message_caption(message, routed))
     _record_project_context(prompt, message)
     _launch_agent(prompt)
 
 
-def _handle_document_image(message: Any) -> None:
+def _handle_document_image(message: Any, routed: Route | None = None) -> None:
     """Handle an image sent as a document: download and launch agent."""
     if _telegram_agent_launches_disabled():
         log.info(
@@ -354,12 +406,6 @@ def _handle_document_image(message: Any) -> None:
         telegram_client.send_message(chat_id, f"Failed to download image: {e}")
         return
 
-    caption = (
-        reconstruct_code_markers(message.caption, message.caption_entities)
-        if message.caption
-        else message.caption
-    )
-    caption = normalize_launch_macro_at_refs(caption) if caption else caption
-    prompt = build_photo_prompt(dest, caption)
+    prompt = build_photo_prompt(dest, _message_caption(message, routed))
     _record_project_context(prompt, message)
     _launch_agent(prompt)

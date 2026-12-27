@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from sase_telegram import pending_actions, telegram_client
 from sase_telegram.custom_commands import CustomCommand
+from sase_telegram.group import Route
 from sase.notification_gates.models import GateError
 from sase_telegram.gate_flow import (
     clear_progress as clear_gate_progress,
@@ -14,7 +15,6 @@ from sase_telegram.inbound import (
     load_awaiting_feedback,
     normalize_launch_macro_at_refs,
     process_text_message,
-    reconstruct_code_markers,
 )
 from sase_telegram.inbound_handlers.common import (
     _STALE_AWAITING_FEEDBACK_TEXT,
@@ -27,6 +27,7 @@ from sase_telegram.inbound_handlers.common import (
     _send_confirmation,
     _clear_awaiting_feedback_entry,
 )
+from sase_telegram.inbound_handlers.group_messages import _message_text
 from sase_telegram.inbound_handlers.project_context import _record_project_context
 from sase_telegram.inbound_handlers.agent_launch import _launch_agent
 from sase_telegram.inbound_handlers.questions import _handle_question_text_message
@@ -39,6 +40,11 @@ from sase_telegram.inbound_handlers.commands import _handle_command
 import logging
 
 log = logging.getLogger(__name__)
+
+
+#: Reply key of a group message that replies to nothing. It matches no prompt,
+#: while ``None`` would match the only open one.
+_NO_REPLY_KEY = ""
 
 
 def _awaiting_feedback_prefix(reply_key: str | None) -> str | None:
@@ -116,18 +122,35 @@ def _is_decision_plan_feedback(action: Any, response: Any) -> bool:
     return bool(view.decisions)
 
 
+def _replied_to_key(message: Any) -> str | None:
+    """Return the ID of the message being replied to, which keys its prompt."""
+    replied_to = getattr(message, "reply_to_message", None)
+    message_id = getattr(replied_to, "message_id", None)
+    return str(message_id) if message_id is not None else None
+
+
+def _answers_prompt(message: Any) -> bool:
+    """Return whether *message* replies to a prompt, open or already finished."""
+    reply_key = _replied_to_key(message)
+    if reply_key is not None and load_awaiting_feedback(reply_key) is not None:
+        return True
+    return _asked_for_typed_answer(getattr(message, "reply_to_message", None))
+
+
 def _handle_text_message(
     message: Any,
     custom_commands: dict[str, CustomCommand] | None = None,
+    routed: Route | None = None,
 ) -> None:
-    """Handle a text message: command dispatch, feedback, or new agent launch."""
-    text = reconstruct_code_markers(message.text, message.entities)
-    reply_to = getattr(message, "reply_to_message", None)
-    reply_key = (
-        str(reply_to.message_id)
-        if reply_to is not None and getattr(reply_to, "message_id", None) is not None
-        else None
-    )
+    """Handle a text message: command dispatch, feedback, or new agent launch.
+
+    *routed* is set in a group. There the text no longer has the tag that
+    chose this machine, and only a reply can answer a prompt.
+    """
+    text = _message_text(message) if routed is None else routed.text
+    reply_key = _replied_to_key(message)
+    if reply_key is None and routed is not None:
+        reply_key = _NO_REPLY_KEY
 
     # Slash commands are user-visible commands even when an old two-step
     # feedback flow is still recorded.
@@ -210,7 +233,7 @@ def _handle_text_message(
         _send_confirmation(response, message.message_id)
         return
 
-    if _asked_for_typed_answer(reply_to):
+    if _asked_for_typed_answer(getattr(message, "reply_to_message", None)):
         # The reply box stays open on the phone after the prompt was answered
         # elsewhere. This text was meant for that prompt, not for an agent.
         _send_stale_awaiting_feedback_reply(message)

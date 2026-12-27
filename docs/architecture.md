@@ -70,7 +70,8 @@ pdf_convert.py
 3. Each update is dispatched by type, and the offset in `update_offset.txt` is saved
    only after that update finishes (successfully or with a caught, logged handler
    error). An update fetched across a runtime refresh is not saved, so the fresh
-   interpreter fetches it again rather than acknowledging it as processed:
+   interpreter fetches it again rather than acknowledging it as processed. In a shared group, `group.route()` first
+   decides whether this machine acts (see [inbound](inbound.md#shared-group)):
    - **Callback query** → decodes button press, handles notification responses or agent/bead/usage callbacks
    - **Text message** → completes a matching two-step feedback flow, dispatches a slash command, or launches an agent
    - **Photo/image document** → downloads file, builds agent prompt with image path

@@ -133,6 +133,36 @@ an update it had not yet reached; redelivery on restart resumes at exactly that 
 A single update whose handler raises is logged and skipped (the offset still advances
 past it), so one bad update cannot wedge every later one behind it.
 
+Updates from anyone else are logged and dropped without an answer. In a private chat, the chat and the person who
+taps a button must both match the configured chat id.
+
+### Shared Group
+
+With `telegram.group` in SASE's config, every machine's bot sees every message in the group. Only messages and taps
+from `owner_id` count. Each machine runs the same rules on a message before any handler sees it, and one acts:
+
+| Message | Who acts |
+| ------- | -------- |
+| A reply to a bot's message | That bot's machine |
+| Starts with `@<machine>` or the bot's username, or is a command such as `/list@<bot>` | That machine, without the tag |
+| `@all /list` or `@all /usage` | Every machine |
+| Starts with an unknown name, or `@all` with anything else | The default machine says so and runs nothing |
+| Anything else | The default machine |
+
+The other machines stay silent, also when something fails. The rules are in `group.py`; `group_messages.py` collects
+the facts they need. A few details:
+
+- **👀** The machine that acts reacts to the message before it starts work. It tries once, on a thread of its own, so
+  a slow or failing reaction never holds up the message. Messages that run nothing get an answer and no reaction.
+- **Replies** keep their whole text, so feedback that starts with a machine's name stays feedback. If the reply
+  answers no prompt, a tag that names the machine itself is removed. A reply that Telegram shows without its original
+  belongs to another bot.
+- **Commands** that reach a machine by a reply or a tag but name another bot, such as `/list@<other bot>`, are not
+  run. The machine says so.
+- **A tag alone** gets a one-line example. A photo with only a tag as its caption is still a launch.
+- **The old private chat** with each bot keeps its buttons working. A message there gets one line that points to the
+  group and runs nothing.
+
 ### Callback Queries (Button Presses)
 
 When a user presses an inline keyboard button, Telegram sends a callback query with encoded data. The callback data
@@ -184,7 +214,7 @@ For `feedback` and `custom` choices, the flow is:
 2. The entry is keyed by the originating Telegram `message_id`, so multiple feedback flows can be active at once
 3. Plan reviews answer `Reply to the review message with feedback`; generic gates answer `Send the required feedback as a text message`. The original inline keyboard is removed
 4. The next reply to that Telegram message completes the action (feedback carries the current decision vector as provisional values with its displayed `review_revision`, and can itself become stale); if only one feedback flow exists, a plain text
-   message can complete it as a compatibility fallback:
+   message can complete it as a compatibility fallback (never in a shared group, where only a reply answers a prompt):
    - The feedback/custom text is written to the response file
    - Every `awaiting_feedback.json` entry of this action is cleared
    - The pending action is removed
@@ -242,6 +272,9 @@ Telegram albums are delivered as multiple updates with the same `media_group_id`
 updates in `~/.sase/telegram/media_groups.json`, waits for a small quiet window so split deliveries can join the same
 album, then downloads every image and launches one agent prompt with a numbered list of all local image paths. If a
 download fails, the bot sends one error message, removes the staged album, and does not launch an agent.
+
+In a shared group every machine stages the album, because the caption sits on only one of its photos. When the album is
+complete each machine applies the rules to it. One downloads it and the others drop it.
 
 When `SASE_TELEGRAM_LAUNCH_AGENTS_DISABLED` is present, photos, image documents, and albums are ignored before staging
 or file download, so disabled hosts do not call Telegram's file API or create local image files for launch prompts.

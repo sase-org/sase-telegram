@@ -271,6 +271,8 @@ class MessageFacts:
     """Who wrote the message being replied to, if they have a username."""
     has_thread_id: bool = False
     """Whether the message carries a ``message_thread_id``."""
+    has_media: bool = False
+    """Whether the text is a caption, which never runs as a command."""
 
 
 class Verdict(Enum):
@@ -328,7 +330,7 @@ def route(facts: MessageFacts, group: Group) -> Route:
         return _for_default(Verdict.MINE, group, text)
     if tag.casefold() == ALL_TAG:
         command = text.split(maxsplit=1)[0].lower() if text else ""
-        if command in ALL_COMMANDS:
+        if command in ALL_COMMANDS and not facts.has_media:
             return Route(Verdict.MINE, text, ALL_TAG)
         return _for_default(Verdict.REFUSED_ALL, group, text, ALL_TAG)
     machine = group.machine_for_tag(tag)

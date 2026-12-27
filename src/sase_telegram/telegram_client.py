@@ -367,6 +367,18 @@ def answer_callback_query(callback_query_id: str, text: str | None = None) -> bo
     )
 
 
+def set_message_reaction(chat_id: str, message_id: int, emoji: str) -> bool:
+    """React to a message with one emoji, trying only once.
+
+    Every other call here retries. A reaction only announces work, so it isn't
+    worth waiting for.
+    """
+    bot = _get_bot()
+    return _run_async(
+        bot.set_message_reaction(chat_id=chat_id, message_id=message_id, reaction=emoji)
+    )
+
+
 @_with_retry
 def edit_message_reply_markup(
     chat_id: str,

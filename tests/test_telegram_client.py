@@ -55,6 +55,7 @@ def mock_bot(mocker: MockerFixture) -> MagicMock:
     bot.set_my_commands = AsyncMock(return_value=True)
     bot.delete_my_commands = AsyncMock(return_value=True)
     bot.get_me = AsyncMock()
+    bot.set_message_reaction = AsyncMock(return_value=True)
     bot.get_file = AsyncMock()
     mocker.patch.object(telegram_client, "_get_bot", return_value=bot)
     return bot
@@ -692,6 +693,21 @@ class TestGetMe:
         me = MagicMock()
         mock_bot.get_me.side_effect = [TimedOut(), me]
         assert telegram_client.get_me() is me
+
+
+class TestSetMessageReaction:
+    def test_sets_one_emoji(self, mock_bot: MagicMock) -> None:
+        assert telegram_client.set_message_reaction("-1001", 7, "👀") is True
+        mock_bot.set_message_reaction.assert_awaited_once_with(
+            chat_id="-1001", message_id=7, reaction="👀"
+        )
+
+    @pytest.mark.parametrize("error", [TimedOut(), RetryAfter(30)])
+    def test_is_never_retried(self, mock_bot: MagicMock, error: Exception) -> None:
+        mock_bot.set_message_reaction.side_effect = error
+        with pytest.raises(type(error)):
+            telegram_client.set_message_reaction("-1001", 7, "👀")
+        mock_bot.set_message_reaction.assert_awaited_once()
 
 
 class TestDownloadFile:

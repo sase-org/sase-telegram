@@ -338,6 +338,12 @@ class TestRoute:
         assert _acting(routes) == ["athena"]
         assert routes["athena"].verdict is Verdict.REFUSED_ALL
 
+    def test_all_refuses_a_caption(self, groups: dict[str, Group]) -> None:
+        facts = MessageFacts(text="@all /list", has_media=True)
+        routes = _route_all(groups, facts)
+        assert _acting(routes) == ["athena"]
+        assert routes["athena"].verdict is Verdict.REFUSED_ALL
+
     @pytest.mark.parametrize(
         ("text", "tag"),
         [
