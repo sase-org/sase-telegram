@@ -155,7 +155,7 @@ service:
 
 | Variable                                 | Default | Description |
 | ---------------------------------------- | ------- | ----------- |
-| `SASE_TELEGRAM_RATE_LIMIT`               | `8/15`  | Rate limit as `max_messages/window_seconds` |
+| `SASE_TELEGRAM_RATE_LIMIT`               | `8/15`  | Rate limit as `max_messages/window_seconds`; `18/60` by default in a shared group |
 | `SASE_TELEGRAM_LAUNCH_AGENTS_DISABLED`  | unset   | When present with any value, inbound callbacks, feedback, and slash commands still work, but plain text/photo/image-document messages do not launch agents. |
 
 ### Custom Slash Commands

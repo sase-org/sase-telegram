@@ -53,24 +53,28 @@ is cleared after the next successful send.
 
 ## Degraded States
 
-Outbound folds credential and network outages into one persisted state in `~/.sase/telegram/degraded_outbound.json`
-instead of logging a traceback per failed tick:
+Outbound folds setup, credential and network failures into one persisted state in
+`~/.sase/telegram/degraded_outbound.json` instead of logging a traceback per failed tick:
 
 | State                    | Raised by                                                                  |
 | ------------------------ | -------------------------------------------------------------------------- |
 | `credential_unavailable` | `TelegramCredentialError`: the bot token or chat id cannot be resolved     |
+| `group_invalid`          | `TelegramGroupConfigError`: `telegram.group` is present but broken         |
+| `bot_mismatch`           | `TelegramBotMismatchError`: the token belongs to another machine's bot     |
 | `network_degraded`       | `TimedOut` or `NetworkError`, including 5xx Bad Gateway (not `BadRequest`) |
 
-- **Entering** a state logs one WARNING line without a traceback. `credential_unavailable` raises one SASE
+- **Entering** a state logs one WARNING line without a traceback. Every state but `network_degraded` raises one SASE
   notification immediately from sender `telegram` with the stable dedup key `telegram-degraded:outbound:<state>`.
   `network_degraded` waits 120 seconds before raising that notice, so a sub-minute flap logs without paging. Moving
-  to the other state settles the old notice (when one was raised) and starts the new state's grace or raise.
+  to another state settles the old notice (when one was raised) and starts the new state's grace or raise.
 - **While degraded**, each further failure only updates the state's count and `last_seen`; at most one summary line per
   15 minutes reports how many failures were suppressed. A `network_degraded` episode that outlasts the grace raises
   its notice on the first failure past 120 seconds.
 - **Recovery** -- the next successful send -- logs one INFO line with the outage's duration and failure count. If a
   notice was raised, it adds a `recovered after …` note and dismisses it. A flap that recovered inside the grace
   settles nothing.
+- `group_invalid` and `bot_mismatch` stop outbound and the receiver for the same reason, so the two share one
+  notification with the dedup key `telegram-degraded:setup:<state>`. It appears in SASE only, never in Telegram.
 - Outbound never delivers its own degraded notices, and it skips a receiver degraded notice once recovery has settled
   it. A missing chat id counts as `credential_unavailable` and exits `0` with `reason=credential_unavailable`; a
   tick that failed while degraded appends `degraded=<state>` to its summary line.

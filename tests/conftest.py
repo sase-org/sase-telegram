@@ -1,6 +1,6 @@
 """Shared pytest environment isolation for the Telegram plugin."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +13,18 @@ from sase.feature_flags import SASE_FEATURE_FLAGS_ENV
 
 
 SASE_MODEL_ALIAS_OVERRIDES_ENV = "SASE_MODEL_ALIAS_OVERRIDES"
+
+_TELEGRAM_GROUP_CONFIG = {
+    "group": {
+        "chat_id": "-1001234567890",
+        "owner_id": "111222333",
+        "default": "athena",
+        "machines": {
+            "athena": {"bot": "sase_athena2_bot"},
+            "apollo": {"bot": "sase_apollo_bot"},
+        },
+    }
+}
 
 if TYPE_CHECKING:
     from sase.project_tags.catalog import ProjectTagCatalog
@@ -176,6 +188,42 @@ def _isolate_telegram_registration_cache(
         "_HOUSEKEEPING_LOCK_FILE",
         tmp_path / "inbound_housekeeping.lock",
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_telegram_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the host machine's group config and checked token out of tests.
+
+    SASE reads its config from the real ``~/.config/sase``, so on a machine
+    with a ``telegram.group`` every chat id, rate limit and token check would
+    otherwise follow the live group. Tests of the group set their own config.
+    """
+    import sase_telegram.group as _group
+    import sase_telegram.token_check as _token_check
+
+    monkeypatch.setattr(_group, "_load_telegram_config", lambda: None)
+    monkeypatch.setattr(
+        _token_check, "verified_bot_path", lambda: tmp_path / "verified_bot.json"
+    )
+
+
+@pytest.fixture
+def join_group(
+    _no_telegram_group: None, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[str], None]:
+    """Return a function that makes this machine *name* in a two-bot group.
+
+    ``athena`` is the default machine and ``apollo`` the other one.
+    """
+    import sase_telegram.group as _group
+
+    def _join(name: str) -> None:
+        monkeypatch.setattr(
+            _group, "_load_telegram_config", lambda: _TELEGRAM_GROUP_CONFIG
+        )
+        monkeypatch.setattr(_group, "get_machine_name", lambda: name)
+
+    return _join
 
 
 @pytest.fixture(autouse=True)

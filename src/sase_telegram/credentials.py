@@ -197,7 +197,17 @@ def _token_unavailable_message(failures: list[str]) -> str:
 
 
 def get_chat_id() -> str:
-    """Get the Telegram chat ID from the SASE_TELEGRAM_BOT_CHAT_ID env var."""
+    """Get the chat this machine talks to.
+
+    That is the shared group when ``telegram.group`` lists this machine, and
+    otherwise the private chat in the SASE_TELEGRAM_BOT_CHAT_ID env var. A
+    broken ``telegram.group`` raises instead of using the private chat.
+    """
+    from sase_telegram.group import load_group
+
+    group = load_group()
+    if group is not None:
+        return group.chat_id
     value = os.environ.get("SASE_TELEGRAM_BOT_CHAT_ID")
     if value is None or not value.strip():
         raise TelegramCredentialError(

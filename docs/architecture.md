@@ -23,7 +23,13 @@ rate_limit.py          receiver_runtime.py
   Sliding-window throttle  Installed SASE/plugin/native generation fingerprint
      │
 credentials.py
-  Bot token (pass, 60 s negative cache) + env vars
+  Bot token (pass, 60 s negative cache) + chat id (group or env var)
+     │
+group.py
+  Shared group config + the pure rules for which machine acts
+     │
+token_check.py
+  getMe check that the token is this machine's bot
      │
 degraded.py
   Persisted credential/network outage states + notices
@@ -87,8 +93,16 @@ pdf_convert.py
   each successful send.
 - **Exclusive locking**: A file lock prevents concurrent outbound runs from sending the same notifications twice. This
   is important because outbound runs are triggered by an AXE job (periodic scheduler).
-- **Rate limiting**: A sliding-window limiter (default 8 messages / 15 seconds) prevents hitting Telegram's flood
-  limits. Timestamps are persisted to `rate_limit.json` so the window survives process restarts.
+- **Shared group**: With `telegram.group` in SASE's config, every machine runs its own bot in one group, and every bot
+  sees every message. `group.route()` is a pure function that each machine runs on the same facts, so exactly one acts.
+  A missing section, or a machine it doesn't list, means the private chat. A broken section stops Telegram on that
+  machine instead of falling back to it.
+- **Token check**: In a group, `getMe` must name the bot listed for this machine before the receiver polls or outbound
+  sends. A token on the wrong machine would make two machines read one bot. A good result is remembered in
+  `verified_bot.json` by bot ID, because outbound is a fresh process every tick.
+- **Rate limiting**: A sliding-window limiter (default 8 messages / 15 seconds, or 18 / 60 seconds in a group, where
+  Telegram allows 20 a minute) prevents hitting Telegram's flood limits. Timestamps are persisted to `rate_limit.json`
+  so the window survives process restarts.
 - **Two-step feedback isolation**: Feedback/custom flows are keyed by the originating Telegram message ID. A user can
   reply to the relevant message without overwriting other active feedback flows.
 - **Parse mode fallback**: Only when Telegram rejects the message's entities (a `BadRequest` such as "Can't parse
@@ -98,7 +112,8 @@ pdf_convert.py
 - **Per-chunk retries**: A message longer than 4096 characters is split, and each chunk is retried on its own (up to 4
   attempts with 2, 4, and 6 s backoff for timeouts and network errors). A delivered chunk is never resent, and only the
   last chunk carries the inline keyboard.
-- **Degraded states**: `degraded.py` classifies credential failures as `credential_unavailable` and timeouts and
+- **Degraded states**: `degraded.py` classifies credential failures as `credential_unavailable`, a broken group as
+  `group_invalid`, another bot's token as `bot_mismatch`, and timeouts and
   network errors as `network_degraded`, and persists one state per component (`degraded_outbound.json`,
   `degraded_receiver.json`) because outbound is a fresh process every tick and the receiver restarts after a
   credential exit. Each transition logs one line. Credential notices raise immediately; network notices wait 120

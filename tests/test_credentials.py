@@ -2,7 +2,7 @@
 
 import json
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -308,6 +308,33 @@ class TestGetChatId:
                 ) as exc:
                     get_chat_id()
                 assert "service.procs.telegram_receiver.env" in str(exc.value)
+
+    def test_group_chat_replaces_the_private_chat(
+        self, join_group: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SASE_TELEGRAM_BOT_CHAT_ID", "12345")
+        join_group("apollo")
+        assert get_chat_id() == "-1001234567890"
+        # The env var isn't needed any more.
+        monkeypatch.delenv("SASE_TELEGRAM_BOT_CHAT_ID")
+        assert get_chat_id() == "-1001234567890"
+
+    def test_machine_outside_the_group_keeps_its_private_chat(
+        self, join_group: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SASE_TELEGRAM_BOT_CHAT_ID", "12345")
+        join_group("zeus")
+        assert get_chat_id() == "12345"
+
+    def test_broken_group_never_falls_back_to_the_private_chat(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SASE_TELEGRAM_BOT_CHAT_ID", "12345")
+        monkeypatch.setattr(
+            "sase_telegram.group._load_telegram_config", lambda: {"group": {}}
+        )
+        with pytest.raises(TelegramCredentialError, match="telegram.group"):
+            get_chat_id()
 
 
 class TestGetBotUsername:

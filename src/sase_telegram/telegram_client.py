@@ -10,7 +10,7 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
-from telegram import Bot, InlineKeyboardMarkup, Message, Update
+from telegram import Bot, InlineKeyboardMarkup, Message, Update, User
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
 from sase_telegram.credentials import get_bot_token
@@ -352,6 +352,13 @@ def get_updates(offset: int | None = None, timeout: int = 0) -> list[Update]:
 
 
 @_with_retry
+def get_me() -> User:
+    """Return the bot that the stored token belongs to."""
+    bot = _get_bot()
+    return _run_async(bot.get_me())
+
+
+@_with_retry
 def answer_callback_query(callback_query_id: str, text: str | None = None) -> bool:
     """Answer a callback query from an inline keyboard button press."""
     bot = _get_bot()
@@ -422,6 +429,13 @@ def set_my_commands(commands: list[tuple[str, str]]) -> bool:
     bot = _get_bot()
     bot_commands = [BotCommand(cmd, desc) for cmd, desc in commands]
     return _run_async(bot.set_my_commands(bot_commands))
+
+
+@_with_retry
+def delete_my_commands() -> bool:
+    """Clear the bot's commands from the Telegram auto-complete menu."""
+    bot = _get_bot()
+    return _run_async(bot.delete_my_commands())
 
 
 @_with_retry

@@ -3,9 +3,11 @@
 A credential or network outage used to log one traceback per failed send or
 poll: the Nov 14-15 gpg outage alone produced 408 identical
 ``TelegramCredentialError`` tracebacks. This module collapses repeated
-failures into two named states per component (``outbound`` or ``receiver``):
+failures into named states per component (``outbound`` or ``receiver``):
 
 * ``credential_unavailable`` -- :class:`TelegramCredentialError`;
+* ``group_invalid`` -- its subclass for a broken ``telegram.group`` section;
+* ``bot_mismatch`` -- its subclass for a token that belongs to another bot;
 * ``network_degraded`` -- ``TimedOut`` and ``NetworkError`` (5xx Bad Gateway
   included), but never ``BadRequest``, which subclasses ``NetworkError`` in
   python-telegram-bot.
@@ -14,7 +16,9 @@ The outbound job is a fresh process every few seconds and the receiver is
 restarted by the service host after a credential exit, so each component's
 state lives in a small JSON file under ``~/.sase/telegram/``. Entering a state
 logs one WARNING without a traceback. ``credential_unavailable`` raises a
-SASE notification immediately; ``network_degraded`` waits
+SASE notification immediately, and so do ``group_invalid`` and
+``bot_mismatch``, which stop both components for one reason and therefore
+share one notification; ``network_degraded`` waits
 :data:`NETWORK_NOTICE_GRACE_SECONDS` so a sub-minute flap logs without paging.
 Further failures in the same state are counted and summarized at most once per
 :data:`SUMMARY_WINDOW_SECONDS`; recovery logs one INFO line and settles the
@@ -41,15 +45,28 @@ from uuid import uuid4
 from telegram.error import BadRequest, NetworkError, TimedOut
 
 from sase_telegram.credentials import TelegramCredentialError
+from sase_telegram.group import TelegramGroupConfigError
+from sase_telegram.token_check import TelegramBotMismatchError
 
 log = logging.getLogger(__name__)
 
 CREDENTIAL_UNAVAILABLE = "credential_unavailable"
 NETWORK_DEGRADED = "network_degraded"
-DEGRADED_STATES = (CREDENTIAL_UNAVAILABLE, NETWORK_DEGRADED)
+GROUP_INVALID = "group_invalid"
+BOT_MISMATCH = "bot_mismatch"
+
+#: States that stop this machine's outbound job and receiver for one reason.
+SETUP_STATES = (GROUP_INVALID, BOT_MISMATCH)
+
+#: States that end once the credentials, the group and the token all check out.
+CREDENTIAL_STATES = (CREDENTIAL_UNAVAILABLE, *SETUP_STATES)
+DEGRADED_STATES = (*CREDENTIAL_STATES, NETWORK_DEGRADED)
 
 OUTBOUND = "outbound"
 RECEIVER = "receiver"
+
+#: Stands in for the component in the notice both components share.
+_SETUP = "setup"
 _COMPONENT_LABELS = {
     OUTBOUND: "Telegram outbound",
     RECEIVER: "Telegram receiver",
@@ -78,6 +95,10 @@ def classify_failure(exc: BaseException) -> str | None:
     ``BadRequest`` is checked before its ``NetworkError`` parent: Telegram
     rejecting a request is not a network outage.
     """
+    if isinstance(exc, TelegramGroupConfigError):
+        return GROUP_INVALID
+    if isinstance(exc, TelegramBotMismatchError):
+        return BOT_MISMATCH
     if isinstance(exc, TelegramCredentialError):
         return CREDENTIAL_UNAVAILABLE
     if isinstance(exc, BadRequest):
@@ -98,6 +119,8 @@ def describe_failure(exc: BaseException) -> str:
 
 def notice_dedup_key(component: str, state: str) -> str:
     """Return the stable notification dedup key for *component* in *state*."""
+    if state in SETUP_STATES:
+        component = _SETUP
     return f"{_NOTICE_DEDUP_PREFIX}:{component}:{state}"
 
 
@@ -118,15 +141,16 @@ def degraded_notice_component(notification: Any) -> str | None:
 def skip_outbound_delivery(notification: Any) -> bool:
     """Return whether the outbound job must not deliver *notification*.
 
-    The outbound never delivers its own degraded notices: it cannot while it
-    is degraded, and recovery settles them before delivery works again. A
+    The outbound never delivers its own degraded notices, nor the setup
+    notices it shares with the receiver: it cannot while it is degraded, and
+    recovery settles them before delivery works again. A
     receiver notice is delivered while it is still open and skipped once
     recovery has settled (dismissed) it.
     """
     component = degraded_notice_component(notification)
     if component is None:
         return False
-    if component == OUTBOUND:
+    if component in (OUTBOUND, _SETUP):
         return True
     return bool(getattr(notification, "dismissed", False))
 
@@ -368,7 +392,7 @@ class DegradedTracker:
     ) -> DegradedRecord:
         """Raise the notice once it is due; keep ``notice_id`` empty until then.
 
-        ``credential_unavailable`` pages on the first failure. ``network_degraded``
+        Every credential state pages on the first failure. ``network_degraded``
         waits :data:`NETWORK_NOTICE_GRACE_SECONDS`. A record that already has a
         ``notice_id`` (including legacy files written before the grace) is treated
         as already raised. Repeat credential failures do not retry a failed
@@ -465,6 +489,10 @@ def _failures(count: int) -> str:
 def _state_title(state: str) -> str:
     if state == CREDENTIAL_UNAVAILABLE:
         return "the bot credential is unavailable"
+    if state == GROUP_INVALID:
+        return "telegram.group in the SASE config can't be used"
+    if state == BOT_MISMATCH:
+        return "this machine has another bot's token"
     return "Telegram is unreachable (timeouts or network errors)"
 
 
@@ -478,7 +506,10 @@ def _raise_notice(component: str, label: str, record: DegradedRecord) -> str:
         timestamp=_iso(record.entered_at),
         sender=NOTICE_SENDER,
         notes=[
-            f"{label} is degraded: {_state_title(record.state)} ({record.state}).",
+            f"Telegram is stopped on this machine: {_state_title(record.state)} "
+            f"({record.state})."
+            if record.state in SETUP_STATES
+            else f"{label} is degraded: {_state_title(record.state)} ({record.state}).",
             record.detail,
             f"Repeats are summarized in the log every "
             f"{format_duration(SUMMARY_WINDOW_SECONDS)}; this notice settles "
@@ -489,7 +520,11 @@ def _raise_notice(component: str, label: str, record: DegradedRecord) -> str:
     )
     outcome = upsert_notification(
         notification,
-        plus_one_note=f"degraded again: {record.detail}",
+        plus_one_note=(
+            f"{label} is stopped by this: {record.detail}"
+            if record.state in SETUP_STATES
+            else f"degraded again: {record.detail}"
+        ),
         plus_one_timestamp=notification.timestamp,
     )
     if getattr(outcome, "action", None) == "skipped_dismissed":
@@ -515,13 +550,17 @@ def _settle_notice(notice_id: str, note: str) -> None:
 
 
 __all__ = [
+    "BOT_MISMATCH",
+    "CREDENTIAL_STATES",
     "CREDENTIAL_UNAVAILABLE",
     "DEGRADED_STATES",
+    "GROUP_INVALID",
     "NETWORK_DEGRADED",
     "NETWORK_NOTICE_GRACE_SECONDS",
     "NOTICE_SENDER",
     "OUTBOUND",
     "RECEIVER",
+    "SETUP_STATES",
     "STATE_DIR",
     "SUMMARY_WINDOW_SECONDS",
     "DegradedRecord",

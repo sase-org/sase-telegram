@@ -8,13 +8,20 @@ import tempfile
 import time
 from pathlib import Path
 
+from sase_telegram.credentials import TelegramCredentialError
+from sase_telegram.group import load_group
+
 RATE_LIMIT_PATH = Path.home() / ".sase" / "telegram" / "rate_limit.json"
 DEFAULT_MAX_MESSAGES = 8
 DEFAULT_WINDOW_SECONDS = 15.0
 
+#: Telegram allows a bot 20 messages a minute in one group.
+GROUP_MAX_MESSAGES = 18
+GROUP_WINDOW_SECONDS = 60.0
+
 
 def _get_config() -> tuple[int, float]:
-    """Get rate limit config from env var or defaults.
+    """Get rate limit config from the env var, else the default for this chat.
 
     ``SASE_TELEGRAM_RATE_LIMIT`` format: ``max_messages/window_seconds``
     (e.g. ``"5/10"``).
@@ -24,6 +31,13 @@ def _get_config() -> tuple[int, float]:
         parts = env.split("/")
         if len(parts) == 2:
             return int(parts[0]), float(parts[1])
+    try:
+        in_group = load_group() is not None
+    except TelegramCredentialError:
+        # The caller stops on a broken group. Never fail a send that worked.
+        in_group = True
+    if in_group:
+        return GROUP_MAX_MESSAGES, GROUP_WINDOW_SECONDS
     return DEFAULT_MAX_MESSAGES, DEFAULT_WINDOW_SECONDS
 
 

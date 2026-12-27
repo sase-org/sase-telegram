@@ -53,6 +53,8 @@ def mock_bot(mocker: MockerFixture) -> MagicMock:
     bot.edit_message_reply_markup = AsyncMock()
     bot.edit_message_text = AsyncMock()
     bot.set_my_commands = AsyncMock(return_value=True)
+    bot.delete_my_commands = AsyncMock(return_value=True)
+    bot.get_me = AsyncMock()
     bot.get_file = AsyncMock()
     mocker.patch.object(telegram_client, "_get_bot", return_value=bot)
     return bot
@@ -679,6 +681,17 @@ class TestSetMyCommands:
         telegram_client.set_my_commands([])
         sent = mock_bot.set_my_commands.await_args.args[0]
         assert sent == []
+
+    def test_delete_clears_the_menu(self, mock_bot: MagicMock) -> None:
+        assert telegram_client.delete_my_commands() is True
+        mock_bot.delete_my_commands.assert_awaited_once_with()
+
+
+class TestGetMe:
+    def test_returns_the_bot_after_a_transient_error(self, mock_bot: MagicMock) -> None:
+        me = MagicMock()
+        mock_bot.get_me.side_effect = [TimedOut(), me]
+        assert telegram_client.get_me() is me
 
 
 class TestDownloadFile:

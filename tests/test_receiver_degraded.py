@@ -13,8 +13,12 @@ from telegram.error import NetworkError, TimedOut
 
 from inbound_namespace import INBOUND as inbound
 from sase_telegram.credentials import TelegramCredentialError
+from sase_telegram.group import TelegramGroupConfigError
+from sase_telegram.token_check import TelegramBotMismatchError
 from sase_telegram.degraded import (
+    BOT_MISMATCH,
     CREDENTIAL_UNAVAILABLE,
+    GROUP_INVALID,
     NETWORK_DEGRADED,
     NETWORK_NOTICE_GRACE_SECONDS,
     RECEIVER,
@@ -28,6 +32,7 @@ def loop() -> Iterator[SimpleNamespace]:
     stubs = SimpleNamespace(
         enabled=MagicMock(return_value=True),
         bot_token=MagicMock(return_value="tok"),
+        check_token=MagicMock(return_value=None),
         get_updates=MagicMock(return_value=[]),
         pre_poll=MagicMock(return_value=(0, 0)),
         post_poll=MagicMock(return_value=0),
@@ -40,6 +45,7 @@ def loop() -> Iterator[SimpleNamespace]:
             ("load_custom_commands", lambda: {}),
             ("get_last_offset", lambda: None),
             ("_has_recent_pending_followups", lambda: False),
+            ("check_token", stubs.check_token),
             ("_run_pre_poll_cleanup", stubs.pre_poll),
             ("_run_post_poll_cleanup", stubs.post_poll),
             (
@@ -216,3 +222,65 @@ def test_transient_housekeeping_failure_is_one_line_and_not_a_state(
     assert post.exc_info is not None
     assert degraded_notices == []
     assert DegradedTracker(RECEIVER).current() is None
+
+
+@pytest.mark.parametrize(
+    ("error", "state"),
+    [
+        (TelegramGroupConfigError("telegram.group.default is None"), GROUP_INVALID),
+        (TelegramBotMismatchError("belongs to @a, not @b"), BOT_MISMATCH),
+    ],
+)
+def test_wrong_setup_never_polls_and_notifies_once_across_restarts(
+    loop: SimpleNamespace,
+    degraded_notices: list[tuple[str, ...]],
+    caplog: pytest.LogCaptureFixture,
+    error: TelegramCredentialError,
+    state: str,
+) -> None:
+    loop.check_token.side_effect = error
+
+    with caplog.at_level(logging.INFO):
+        exits = [inbound._run_receiver() for _restart in range(10)]
+
+    assert set(exits) == {inbound._RECEIVER_SETUP_INVALID_EXIT_CODE} == {78}
+    loop.get_updates.assert_not_called()
+    loop.pre_poll.assert_not_called()
+    assert [call[:3] for call in degraded_notices] == [("raise", RECEIVER, state)]
+    assert all(r.exc_info is None for r in caplog.records)
+
+    loop.check_token.side_effect = None
+    _polls_then_disable(loop, 1)
+    assert inbound._run_receiver() == 0
+    loop.get_updates.assert_called_once()
+    assert [call[0] for call in degraded_notices] == ["raise", "settle"]
+
+
+def test_unanswered_token_check_waits_instead_of_polling(
+    loop: SimpleNamespace, degraded_notices: list[tuple[str, ...]]
+) -> None:
+    loop.check_token.side_effect = [TimedOut(), RuntimeError("odd"), None]
+    _polls_then_disable(loop, 3)
+
+    assert inbound._run_receiver() == 0
+
+    loop.get_updates.assert_called_once()
+    assert loop.sleep.call_count == 2
+    assert degraded_notices == []
+
+
+@pytest.mark.parametrize("run", ["_run_once", "_run_chop_tick"])
+def test_short_lived_runs_check_the_token_before_anything_else(
+    loop: SimpleNamespace, run: str
+) -> None:
+    loop.check_token.side_effect = TelegramBotMismatchError("belongs to @a, not @b")
+
+    with (
+        patch.object(inbound, "ensure_receiver_running") as ensure,
+        pytest.raises(TelegramBotMismatchError),
+    ):
+        getattr(inbound, run)(None)
+
+    loop.pre_poll.assert_not_called()
+    loop.get_updates.assert_not_called()
+    ensure.assert_not_called()

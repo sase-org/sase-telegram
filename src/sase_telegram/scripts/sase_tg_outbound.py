@@ -14,7 +14,7 @@ from typing import Any
 from sase.notification_gates.registry import PRIVILEGED_GATE_ACTIONS
 
 from sase_telegram import degraded, pending_actions, rate_limit
-from sase_telegram.credentials import TelegramCredentialError, get_chat_id
+from sase_telegram.credentials import get_chat_id
 from sase_telegram.formatting import display_safe_stem, format_notification
 from sase_telegram.outbound import (
     clear_partial_delivery,
@@ -32,6 +32,7 @@ from sase_telegram.telegram_client import (
     send_photo,
     send_video,
 )
+from sase_telegram.token_check import check_token
 
 log = logging.getLogger(__name__)
 
@@ -518,16 +519,23 @@ def _run_outbound(args: argparse.Namespace, *, pending_actions_cleaned: int = 0)
     else:
         try:
             chat_id = get_chat_id()
-        except TelegramCredentialError as exc:
-            tracker.record_failure(degraded.CREDENTIAL_UNAVAILABLE, exc)
+            check_token()
+        except Exception as exc:
+            state = degraded.classify_failure(exc)
+            if state is None:
+                raise
+            tracker.record_failure(state, exc)
             _print_outbound_summary(
-                reason=degraded.CREDENTIAL_UNAVAILABLE,
+                reason=state,
                 pending_actions_cleaned=pending_actions_cleaned,
                 unsent_count=len(notifications),
                 notification_ids=_short_notification_ids(notifications),
-                degraded_state=degraded.CREDENTIAL_UNAVAILABLE,
+                degraded_state=state,
             )
             return 0
+        # A plain credential failure may be about a token that nothing has
+        # looked up yet in this run, so only a delivered message ends that one.
+        tracker.record_success(states=degraded.SETUP_STATES)
     sent_count = 0
     dry_run_count = 0
     failed_count = 0

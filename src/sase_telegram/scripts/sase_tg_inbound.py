@@ -26,6 +26,7 @@ from sase_telegram.receiver_runtime import (
 )
 from sase_telegram.custom_commands import CustomCommand, load_custom_commands
 from sase_telegram.inbound import find_externally_handled, get_last_offset
+from sase_telegram.token_check import check_token
 from sase_telegram.inbound_handlers.keyboard_cleanup import (
     _retry_pending_keyboard_cleanups,
     _dismiss_resolved_button,
@@ -189,6 +190,12 @@ _RECEIVER_CHAT_ID_MISSING_EXIT_CODE = 78
 _RECEIVER_CREDENTIALS_UNAVAILABLE_EXIT_CODE = 75
 
 
+#: Exit code when ``telegram.group`` is broken or the token belongs to another
+#: machine's bot (EX_CONFIG). Someone has to correct this machine's setup, and
+#: the service host's backoff picks the correction up.
+_RECEIVER_SETUP_INVALID_EXIT_CODE = 78
+
+
 _RECEIVER_CHAT_ID_MISSING_DEDUP_KEY = "telegram-receiver-chat-id-missing"
 
 
@@ -350,6 +357,7 @@ def _notify_receiver_chat_id_missing() -> None:
 def _run_once(custom_commands: dict[str, CustomCommand] | None) -> int:
     """Poll once (no long-polling) and exit -- diagnostics/tests (--once)."""
     credentials.get_chat_id()
+    check_token()
     with _housekeeping_lock() as acquired:
         if acquired:
             stale_count, ready_completions_sent = _run_pre_poll_cleanup(custom_commands)
@@ -396,6 +404,7 @@ def _run_chop_tick(custom_commands: dict[str, CustomCommand] | None) -> int:
     """
     credentials.get_bot_token()
     credentials.get_chat_id()
+    check_token()
     with _housekeeping_lock() as acquired:
         if acquired:
             stale_count, ready_completions_sent = _run_pre_poll_cleanup(custom_commands)
@@ -466,13 +475,22 @@ def _run_receiver() -> int:
             return 0
         try:
             credentials.get_bot_token()
+            check_token()
         except TelegramCredentialError as exc:
             # The service host restarts the receiver after this exit, so the
             # persisted state keeps a long outage to one WARNING plus
             # periodic summaries instead of one line per restart.
-            tracker.record_failure(degraded.CREDENTIAL_UNAVAILABLE, exc)
+            state = degraded.classify_failure(exc) or degraded.CREDENTIAL_UNAVAILABLE
+            tracker.record_failure(state, exc)
+            if state in degraded.SETUP_STATES:
+                return _RECEIVER_SETUP_INVALID_EXIT_CODE
             return _RECEIVER_CREDENTIALS_UNAVAILABLE_EXIT_CODE
-        tracker.record_success(states=(degraded.CREDENTIAL_UNAVAILABLE,))
+        except Exception as exc:
+            # Telegram could not say whose token this is, so don't poll with it.
+            _log_receiver_failure(tracker, "Receiver token check failed; retrying", exc)
+            time.sleep(_RECEIVER_ERROR_BACKOFF_SECONDS)
+            continue
+        tracker.record_success(states=degraded.CREDENTIAL_STATES)
         try:
             credentials.get_chat_id()
         except TelegramCredentialError as exc:

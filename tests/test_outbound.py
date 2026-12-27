@@ -1897,6 +1897,70 @@ class TestRunOutboundDegradedState:
         record = DegradedTracker("outbound").current()
         assert record is not None and record.count == 3
 
+    @pytest.mark.parametrize("problem", ["group", "token"])
+    def test_wrong_setup_sends_nothing(
+        self,
+        bot: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        degraded_notices: list[tuple[str, ...]],
+        capsys: pytest.CaptureFixture[str],
+        problem: str,
+    ) -> None:
+        from sase_telegram.credentials import get_chat_id
+        from sase_telegram.group import TelegramGroupConfigError
+        from sase_telegram.token_check import TelegramBotMismatchError
+
+        monkeypatch.setenv("SASE_TELEGRAM_BOT_CHAT_ID", "12345")
+        if problem == "group":
+            monkeypatch.setattr(
+                "sase_telegram.group._load_telegram_config", lambda: {"group": {}}
+            )
+            with pytest.raises(TelegramGroupConfigError) as exc:
+                get_chat_id()
+            chat_id: object = exc.value
+            state = "group_invalid"
+        else:
+            chat_id = "-1001"
+            state = "bot_mismatch"
+            monkeypatch.setattr(
+                "sase_telegram.scripts.sase_tg_outbound.check_token",
+                MagicMock(side_effect=TelegramBotMismatchError("not this bot")),
+            )
+
+        for _tick in range(3):
+            self._tick([_make_notification()], chat_id=chat_id).assert_not_called()
+
+        bot.send_message.assert_not_called()
+        assert capsys.readouterr().out.count(f"reason={state}") == 3
+        assert [call[:3] for call in degraded_notices] == [("raise", "outbound", state)]
+
+        # Correcting the setup settles the notice, even if this send fails.
+        monkeypatch.setattr(
+            "sase_telegram.scripts.sase_tg_outbound.check_token", MagicMock()
+        )
+        bot.send_message.side_effect = RuntimeError("odd")
+        self._tick([_make_notification()], chat_id="-1001")
+        assert [call[0] for call in degraded_notices] == ["raise", "settle"]
+
+    def test_unanswered_token_check_sends_nothing(
+        self,
+        bot: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        from telegram.error import TimedOut
+
+        check = MagicMock(side_effect=TimedOut())
+        monkeypatch.setattr("sase_telegram.scripts.sase_tg_outbound.check_token", check)
+
+        self._tick([_make_notification()]).assert_not_called()
+
+        assert "reason=network_degraded" in capsys.readouterr().out
+        check.side_effect = RuntimeError("odd")
+        with pytest.raises(RuntimeError, match="odd"):
+            self._tick([_make_notification()])
+        bot.send_message.assert_not_called()
+
     def test_timeouts_log_no_traceback_and_recovery_settles_the_notice(
         self,
         bot: MagicMock,

@@ -19,6 +19,7 @@ from sase_telegram.custom_commands import (
     run_custom_command,
 )
 from sase_telegram.formatting import markdown_to_telegram_v2
+from sase_telegram.group import load_group
 from sase_telegram.inbound_handlers.update_command import _handle_update_command
 from sase_telegram.inbound_handlers.macro_commands import (
     _handle_changes_command,
@@ -249,6 +250,8 @@ def _commands_registration_is_current(
         return False
     if payload.get("fingerprint") != _slash_commands_fingerprint(commands):
         return False
+    if commands == []:
+        return True  # A cleared menu stays cleared.
     try:
         last_ts = float(payload["timestamp"])
     except (KeyError, TypeError, ValueError):
@@ -264,16 +267,28 @@ def _register_commands_if_needed(
     Uses a file-based timestamp and command fingerprint to avoid calling
     ``set_my_commands`` on every tick (every 5 seconds), while still picking up
     command list changes before the normal hourly interval expires.
+
+    In a group, only the default machine registers its commands: Telegram
+    would otherwise list the same command once for every bot. The other
+    machines clear their own menu, once.
     """
+    group = load_group()
     now = time.time()
-    commands = _registered_slash_commands(custom_commands)
+    if group is None or group.is_default:
+        commands = _registered_slash_commands(custom_commands)
+    else:
+        commands = []
     if _COMMANDS_REGISTERED_PATH.exists() and _commands_registration_is_current(
         now, commands
     ):
         return
 
     try:
-        if not telegram_client.set_my_commands(commands):
+        if commands:
+            accepted = telegram_client.set_my_commands(commands)
+        else:
+            accepted = telegram_client.delete_my_commands()
+        if not accepted:
             log.warning(
                 "Failed to register slash commands: Telegram returned False "
                 "(will retry later)"
@@ -290,7 +305,11 @@ def _register_commands_if_needed(
                 sort_keys=True,
             )
         )
-        log.info("Registered Telegram slash commands")
+        log.info(
+            "Registered Telegram slash commands"
+            if commands
+            else "Cleared Telegram slash commands"
+        )
     except Exception:
         log.warning(
             "Failed to register slash commands (will retry later)", exc_info=True

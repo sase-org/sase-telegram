@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -1243,6 +1244,44 @@ class TestUpdateCommand:
             inbound._register_commands_if_needed()
 
         set_commands.assert_called_once_with(inbound._SLASH_COMMANDS)
+
+    def test_only_the_default_machine_registers_commands_in_a_group(
+        self, tmp_path: Path, join_group: Callable[[str], None]
+    ) -> None:
+        from inbound_namespace import INBOUND as inbound
+
+        cache_path = tmp_path / "commands_registered_ts"
+        now = MagicMock(return_value=1000.0)
+        with (
+            patch.object(inbound, "_COMMANDS_REGISTERED_PATH", cache_path),
+            patch.object(inbound.time, "time", now),
+            patch.object(
+                inbound.telegram_client, "set_my_commands", return_value=True
+            ) as set_commands,
+            patch.object(
+                inbound.telegram_client, "delete_my_commands", return_value=False
+            ) as delete_commands,
+        ):
+            join_group("athena")
+            inbound._register_commands_if_needed()
+            set_commands.assert_called_once_with(inbound._SLASH_COMMANDS)
+            delete_commands.assert_not_called()
+
+            # Another machine clears the menu it registered in its private chat,
+            # tries again after a failure, and then leaves it alone for good.
+            join_group("apollo")
+            inbound._register_commands_if_needed()
+            delete_commands.return_value = True
+            for hour in range(5):
+                now.return_value = 1000.0 + 3601 * hour
+                inbound._register_commands_if_needed()
+            assert delete_commands.call_count == 2
+            set_commands.assert_called_once()
+
+            # Leaving the group brings the menu back at once.
+            join_group("zeus")
+            inbound._register_commands_if_needed()
+            assert set_commands.call_count == 2
 
     @pytest.mark.parametrize("failure", ["false", "exception"])
     @pytest.mark.parametrize("existing_cache", [False, True])

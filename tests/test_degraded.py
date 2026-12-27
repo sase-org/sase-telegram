@@ -14,7 +14,10 @@ from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, Time
 from sase_telegram import degraded
 from sase_telegram.credentials import TelegramCredentialError
 from sase_telegram.degraded import (
+    BOT_MISMATCH,
+    CREDENTIAL_STATES,
     CREDENTIAL_UNAVAILABLE,
+    GROUP_INVALID,
     NETWORK_DEGRADED,
     NETWORK_NOTICE_GRACE_SECONDS,
     OUTBOUND,
@@ -26,6 +29,8 @@ from sase_telegram.degraded import (
     notice_dedup_key,
     skip_outbound_delivery,
 )
+from sase_telegram.group import TelegramGroupConfigError
+from sase_telegram.token_check import TelegramBotMismatchError
 
 # Captured at import, before the autouse conftest fixture swaps in recorders.
 _REAL_RAISE_NOTICE = degraded._raise_notice
@@ -43,6 +48,8 @@ class TestClassifyFailure:
         ("exc", "state"),
         [
             (TelegramCredentialError("no token"), CREDENTIAL_UNAVAILABLE),
+            (TelegramGroupConfigError("no default"), GROUP_INVALID),
+            (TelegramBotMismatchError("not this bot"), BOT_MISMATCH),
             (TimedOut(), NETWORK_DEGRADED),
             (NetworkError("Bad Gateway"), NETWORK_DEGRADED),
             (NetworkError("Service Unavailable (503)"), NETWORK_DEGRADED),
@@ -339,6 +346,22 @@ class TestDegradedTracker:
             ("settle", "legacy-notice", "recovered after 40s (2 failures)"),
         ]
 
+    def test_a_different_setup_problem_gets_its_own_notice(
+        self, degraded_notices: list[tuple[str, ...]]
+    ) -> None:
+        tracker = DegradedTracker(RECEIVER)
+        for state in (CREDENTIAL_UNAVAILABLE, GROUP_INVALID, BOT_MISMATCH):
+            for tick in range(3):
+                tracker.record_failure(state, detail="x", now=_T0 + tick)
+        tracker.record_success(states=CREDENTIAL_STATES, now=_T0 + 9)
+
+        assert [call[0] for call in degraded_notices] == ["raise", "settle"] * 3
+        assert [call[2] for call in degraded_notices if call[0] == "raise"] == [
+            CREDENTIAL_UNAVAILABLE,
+            GROUP_INVALID,
+            BOT_MISMATCH,
+        ]
+
     def test_unknown_component_or_state_is_rejected(self) -> None:
         with pytest.raises(ValueError):
             DegradedTracker("sideways")
@@ -347,9 +370,9 @@ class TestDegradedTracker:
 
 
 class TestStoreBackedNotices:
-    def _record(self) -> degraded.DegradedRecord:
+    def _record(self, state: str = CREDENTIAL_UNAVAILABLE) -> degraded.DegradedRecord:
         return degraded.DegradedRecord(
-            state=CREDENTIAL_UNAVAILABLE,
+            state=state,
             entered_at=_T0,
             last_seen=_T0,
             count=1,
@@ -380,6 +403,25 @@ class TestStoreBackedNotices:
         assert notification.notes[1] == "TelegramCredentialError: no token"
         assert "error" in notification.tags
         append.assert_not_called()
+
+    @pytest.mark.parametrize("state", [GROUP_INVALID, BOT_MISMATCH])
+    def test_both_components_share_one_setup_notice(
+        self, monkeypatch: pytest.MonkeyPatch, state: str
+    ) -> None:
+        upsert = MagicMock(
+            side_effect=lambda n, **_kw: SimpleNamespace(action="created", id=n.id)
+        )
+        monkeypatch.setattr("sase.notifications.store.upsert_notification", upsert)
+
+        _REAL_RAISE_NOTICE(RECEIVER, "Telegram receiver", self._record(state))
+        _REAL_RAISE_NOTICE(OUTBOUND, "Telegram outbound", self._record(state))
+
+        first, second = (call.args[0] for call in upsert.call_args_list)
+        assert first.dedup_key == second.dedup_key == f"telegram-degraded:setup:{state}"
+        assert first.notes[0].startswith("Telegram is stopped on this machine: ")
+        assert upsert.call_args.kwargs["plus_one_note"].startswith(
+            "Telegram outbound is stopped by this: "
+        )
 
     def test_raise_after_a_settled_episode_creates_a_new_row(
         self, monkeypatch: pytest.MonkeyPatch
@@ -444,6 +486,12 @@ class TestSkipOutboundDelivery:
     def test_outbound_never_delivers_its_own_notice(self) -> None:
         assert skip_outbound_delivery(self._notice(OUTBOUND))
         assert skip_outbound_delivery(self._notice(OUTBOUND, dismissed=True))
+
+    @pytest.mark.parametrize("component", [OUTBOUND, RECEIVER])
+    def test_shared_setup_notice_is_never_delivered(self, component: str) -> None:
+        notice = self._notice(component)
+        notice.dedup_key = notice_dedup_key(component, GROUP_INVALID)
+        assert skip_outbound_delivery(notice)
 
     def test_receiver_notice_is_delivered_until_settled(self) -> None:
         assert not skip_outbound_delivery(self._notice(RECEIVER))

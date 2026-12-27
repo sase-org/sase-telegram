@@ -64,7 +64,10 @@ applies its `restart: on-failure` backoff instead of showing a healthy receiver.
 the bot token cannot be resolved (for example `gpg-agent` is not yet usable after
 login), the receiver exits `75` (EX_TEMPFAIL) without polling, so
 the service host retries with capped backoff until the credential resolves instead of
-ending the episode as a clean exit. The
+ending the episode as a clean exit. In a shared group (`telegram.group`), the receiver
+also asks `getMe` whose token it has before it polls. It exits `78` without polling when
+the section is broken or the token belongs to another machine's bot, and it keeps
+retrying when Telegram doesn't answer. The
 receiver does not inherit AXE routine `env:` under the service host: set both
 `SASE_TELEGRAM_BOT_USERNAME` and `SASE_TELEGRAM_BOT_CHAT_ID` under
 `service.procs.telegram_receiver.env`.
@@ -94,17 +97,19 @@ bot token exits `75` and retries with backoff instead.
 
 Credential and network outages collapse into one persisted degraded state in
 `~/.sase/telegram/degraded_receiver.json`, which survives the restarts above. An
-unresolvable bot token enters `credential_unavailable`; a poll that fails with
+unresolvable bot token enters `credential_unavailable`, a broken `telegram.group` enters
+`group_invalid`, and another bot's token enters `bot_mismatch`; a poll that fails with
 `TimedOut` or `NetworkError` (including 5xx Bad Gateway, but never `BadRequest`) after
 the client's own retries enters `network_degraded`. Entering a state logs one WARNING
-line without a traceback. `credential_unavailable` raises one SASE notification
+line without a traceback. Every state but `network_degraded` raises one SASE notification
 immediately; `network_degraded` raises that notice only after the outage has lasted
 120 seconds, so a sub-minute flap logs without paging. Notices use sender `telegram`
-with the dedup key `telegram-degraded:receiver:<state>`. Further failures are counted
+with the dedup key `telegram-degraded:receiver:<state>`; `group_invalid` and
+`bot_mismatch` share theirs with outbound (see [outbound](outbound.md#degraded-states)). Further failures are counted
 and summarized at most once per 15 minutes. Recovery logs one INFO line and settles
 the notice when one was raised (a `recovered after …` note, then dismissed): a
-resolved token clears `credential_unavailable`, and a successful poll clears either
-state. A transient
+token that resolves and passes the check clears every state but `network_degraded`, and
+a successful poll clears any state. A transient
 housekeeping failure logs one line without becoming a state; unexpected poll or
 housekeeping errors keep their tracebacks. Outbound delivers an open receiver notice
 to Telegram like any other notification and skips it once it is settled.
@@ -299,7 +304,8 @@ or more than 10-minutes-past-deadline records are deleted with a log warning. Th
 `USAGE_WINDOWS_REFRESH_TIMEOUT_SECONDS` (`USAGE_REFRESH_BATCH_DEADLINE_SECONDS + 30`).
 
 Command registration is cached in `~/.sase/telegram/commands_registered_ts`; the cache includes a command-list
-fingerprint so deploys with command changes re-register immediately instead of waiting for the hourly refresh.
+fingerprint so deploys with command changes re-register immediately instead of waiting for the hourly refresh. In a
+shared group (`telegram.group`), only the default machine registers commands; the others clear their own menu once.
 
 ## Agent Kinship Views
 
