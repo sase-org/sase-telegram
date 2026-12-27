@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.35](https://github.com/sase-org/sase-telegram/compare/v0.4.34...v0.4.35) (2026-12-27)
+
+
+### Features
+
+* **telegram:** add the shared group's config, routing rules and token check ([c177638](https://github.com/sase-org/sase-telegram/commit/c17763819247a3c1dfb445ce088c28152d7a1370))
+
 ## [0.4.34](https://github.com/sase-org/sase-telegram/compare/v0.4.33...v0.4.34) (2026-12-21)
 
 
