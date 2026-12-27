@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.39](https://github.com/sase-org/sase-telegram/compare/v0.4.38...v0.4.39) (2026-12-27)
+
+
+### Bug Fixes
+
+* **questions:** keep open Telegram buttons across polls and copy buttons during custom replies ([3d765fe](https://github.com/sase-org/sase-telegram/commit/3d765fe271ed997a17f08f7910fd6d519cc790a6))
+
 ## [0.4.38](https://github.com/sase-org/sase-telegram/compare/v0.4.37...v0.4.38) (2026-12-27)
 
 
