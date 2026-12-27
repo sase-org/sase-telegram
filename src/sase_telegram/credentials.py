@@ -45,13 +45,14 @@ def bot_token_negative_cache_path() -> Path:
 
 
 @functools.lru_cache(maxsize=1)
-def get_bot_token() -> str:
+def get_bot_token(*, remember_failure: bool = True) -> str:
     """Retrieve the Telegram bot token from env, file, or the password store.
 
     A failed ``pass`` lookup is remembered for
     :data:`BOT_TOKEN_NEGATIVE_CACHE_SECONDS`, across processes: until then
     later calls still check the env var and token file but reuse the
-    remembered ``pass`` failure instead of rerunning ``pass``/gpg.
+    remembered ``pass`` failure instead of rerunning ``pass``/gpg. A caller
+    that must not affect the jobs passes *remember_failure* as False.
     """
     failures: list[str] = []
 
@@ -76,7 +77,8 @@ def get_bot_token() -> str:
         return pass_token
 
     failures.extend(pass_failures)
-    _remember_pass_failures(pass_failures)
+    if remember_failure:
+        _remember_pass_failures(pass_failures)
     raise TelegramCredentialError(_token_unavailable_message(failures))
 
 

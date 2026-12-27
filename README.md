@@ -57,6 +57,7 @@ Installing sase-telegram adds the following commands:
 | -------------------------- | ------------------------------------------------------------- |
 | `sase_job_tg_outbound`    | Send pending notifications to Telegram (supports `--dry-run`) |
 | `sase_job_tg_inbound`     | Poll Telegram for user responses and process them             |
+| `sase telegram doctor`    | Show which bot this machine is and whether it works; changes nothing |
 
 The legacy `sase_chop_tg_outbound` and `sase_chop_tg_inbound` entrypoints are still installed as compatibility aliases
 for existing SASE configurations.
@@ -76,6 +77,10 @@ for existing SASE configurations.
 
 ### Features
 
+- **Several machines, one group** — each machine speaks as its own bot in one private group, and `@<machine>` picks who
+  runs a message ([guide](docs/group.md))
+- **Late messages ask first** — in a group, a launch that arrives over 15 minutes late waits for your tap, and you are told
+  when the machine you tagged is offline
 - **Outbound notifications** — sends unread, non-silent SASE notifications to Telegram, minus rows suppressed by shared `ace.notification_rules` (`telegram: false`)
 - **Rate limiting** — sliding-window rate limiter prevents message flooding
 - **Exclusive outbound locking** — prevents concurrent outbound runs from duplicating sends
@@ -152,6 +157,24 @@ service:
         SASE_TELEGRAM_BOT_USERNAME: sase_athena_bot
         SASE_TELEGRAM_BOT_CHAT_ID: "8990449281"
 ```
+
+### Shared Group
+
+To run several machines from one private group, give each machine its own bot and list them all under `telegram.group`:
+
+```yaml
+telegram:
+  group:
+    chat_id: "-1001234567890"
+    owner_id: "123456789"
+    default: athena
+    machines:
+      athena: { bot: sase_athena_bot }
+      apollo: { bot: sase_apollo_bot }
+```
+
+The group then replaces `SASE_TELEGRAM_BOT_CHAT_ID` on the listed machines. [Several machines in one
+group](docs/group.md) has the setup checklist, the rules for who acts, and the way back.
 
 ### Environment Variables
 
@@ -275,7 +298,7 @@ State files are stored under `~/.sase/telegram/`:
 
 | File                        | Purpose                                      |
 | --------------------------- | -------------------------------------------- |
-| `pending_actions.json`      | Pending notification, kill, retry, bead, and show callback context |
+| `pending_actions.json`      | Pending notification, kill, retry, bead, show, and late-message callback context |
 | `rate_limit.json`           | Sliding-window send timestamps                |
 | `update_offset.txt`         | Last processed Telegram update ID             |
 | `awaiting_feedback.json`    | Active two-step feedback flow state, keyed by Telegram message |
@@ -326,6 +349,8 @@ src/sase_telegram/
 ├── inbound.py               # Pure logic: callback decoding, two-step feedback, photo handling
 ├── inbound_handlers/        # Telegram update handlers (layered; script only wires run modes)
 │   ├── common.py            # Shared chat/message/callback primitives
+│   ├── group_messages.py    # Shared group: routing facts, short answers, and the 👀
+│   ├── late_messages.py     # Asking before a late message runs
 │   ├── typed_answers.py     # Waiting for a typed answer, with a reply box in a group
 │   ├── project_context.py   # Project tag parsing and workspace resolution
 │   ├── agent_launch.py      # Launching agents from Telegram
@@ -344,9 +369,15 @@ src/sase_telegram/
 │   ├── usage_command.py     # /usage rendering, refresh, and tick delivery
 │   ├── gate_callbacks.py    # Gate button entry point and option selection
 │   ├── commands.py          # Slash-command router and command registration
-│   ├── callbacks.py         # Callback-query router and race guard
 │   ├── text_messages.py     # Text-message router and stale feedback cleanup
+│   ├── late_answers.py      # Launch now / Discard for a late message
+│   ├── callbacks.py         # Callback-query router and race guard
 │   └── dispatch.py          # Per-update routing and poll-and-dispatch
+├── group.py                 # Shared group config and the rules for who acts
+├── token_check.py           # The token must belong to this machine's bot
+├── machine_status.py        # Asks Tailscale whether another machine is offline
+├── sase_command.py          # Mounts `sase telegram`
+├── doctor.py                # `sase telegram doctor`
 ├── receiver.py              # Idempotent ensure/launch of the supervised long-poll receiver proc
 ├── bead_format.py           # Convert `sase bead` output to Markdown for Telegram rendering
 ├── outbound.py              # High-water mark tracking, exclusive lock, unsent detection

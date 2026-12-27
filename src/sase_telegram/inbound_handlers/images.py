@@ -24,11 +24,17 @@ from sase_telegram.inbound_handlers.common import (
     _message_id,
 )
 from sase_telegram.inbound_handlers.group_messages import (
+    _explain_asleep,
     _explain_nothing_ran,
     _message_facts,
     _point_to_group,
     _route_message,
     _show_seen,
+)
+from sase_telegram.inbound_handlers.late_messages import (
+    _ask_about_late_message,
+    _is_late,
+    _sent_at,
 )
 from sase_telegram.inbound_handlers.project_context import _record_project_context
 from sase_telegram.inbound_handlers.agent_launch import _launch_agent
@@ -203,6 +209,8 @@ def _stage_media_group_image(message: Any, kind: str) -> bool:
     group["chat_id"] = chat_id
     group["media_group_id"] = media_group_id
     group["last_seen_at"] = now
+    # Telegram's time for the message, which can be hours before first_seen_at.
+    group.setdefault("sent_at", _sent_at(message))
     caption = _message_caption(message)
     if caption and not group.get("caption"):
         group["caption"] = caption
@@ -233,12 +241,13 @@ def _claim_media_group(staged: dict[str, Any], group: Group | None) -> bool:
 
     In a group every machine staged it. The rules pick one, which takes the
     tag out of the caption; the others drop the album without downloading it.
+    A late album is stored with a question instead of being launched.
     """
     items = _media_group_items(staged)
     if group is None or not items:
         return True
     chat_id = str(staged.get("chat_id"))
-    message_id = items[0].get("message_id")
+    message_id: int = items[0]["message_id"]
     if chat_id != group.chat_id:
         _point_to_group(group, chat_id=chat_id, message_id=message_id)
         return False
@@ -255,10 +264,17 @@ def _claim_media_group(staged: dict[str, Any], group: Group | None) -> bool:
     routed = _route_message(facts, group)
     if not routed.acts:
         log.info("Leaving a Telegram album to another machine")
+        _explain_asleep(routed, group, chat_id=chat_id, message_id=message_id)
         return False
     if _explain_nothing_ran(
         routed, facts, group, chat_id=chat_id, message_id=message_id
     ):
+        return False
+    sent_at = staged.get("sent_at")
+    if _is_late(sent_at):
+        _ask_about_late_message(
+            chat_id, message_id, sent_at=sent_at, text=routed.text, items=items
+        )
         return False
     _show_seen(chat_id, message_id)
     staged["caption"] = routed.text
@@ -305,7 +321,7 @@ def _launch_media_group(group: dict[str, Any]) -> None:
         try:
             telegram_client.send_message(
                 chat_id,
-                f"Failed to download image album: {e}",
+                f"Failed to download image{' album' if len(items) > 1 else ''}: {e}",
             )
         except Exception:
             log.error("Failed to send media group error to Telegram", exc_info=True)

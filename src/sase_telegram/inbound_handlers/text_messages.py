@@ -239,11 +239,15 @@ def _handle_text_message(
         _send_stale_awaiting_feedback_reply(message)
         return
 
+    _launch_text(text, message)
+
+
+def _launch_text(text: str, message: Any | None) -> None:
+    """Launch a new agent with *text* as the prompt."""
     if _telegram_agent_launches_disabled():
         log.info("Ignoring Telegram text launch because agent launches are disabled")
         return
 
-    # Launch a new agent with this text as the prompt
     text = normalize_launch_macro_at_refs(text)
     _record_project_context(text, message)
     _launch_agent(text)

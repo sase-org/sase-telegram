@@ -22,6 +22,7 @@ from sase_telegram.group import (
     route,
 )
 from sase_telegram.inbound import reconstruct_code_markers
+from sase_telegram.machine_status import is_offline
 
 import logging
 
@@ -121,6 +122,26 @@ def _explain_nothing_ran(
         return False
     _send_group_reply(chat_id, message_id, text)
     return True
+
+
+def _explain_asleep(
+    routed: Route, group: Group, *, chat_id: str, message_id: int | None
+) -> None:
+    """Say so when a message is tagged for a machine that is offline.
+
+    That machine can't answer for itself yet, so the default machine does.
+    """
+    if not group.is_default or routed.tag is None:
+        return
+    machine = group.machine_for_tag(routed.tag)
+    if machine is None or not is_offline(machine.host):
+        return
+    _send_group_reply(
+        chat_id,
+        message_id,
+        f"{machine.name.capitalize()} is asleep. It will get this when it wakes, "
+        "unless that takes more than 24 hours.",
+    )
 
 
 def _point_to_group(group: Group, *, chat_id: str, message_id: int | None) -> None:

@@ -150,7 +150,7 @@ from `owner_id` count. Each machine runs the same rules on a message before any 
 | Anything else | The default machine |
 
 The other machines stay silent, also when something fails. The rules are in `group.py`; `group_messages.py` collects
-the facts they need. A few details:
+the facts they need. [Several machines in one group](group.md) explains the setup. A few details:
 
 - **👀** The machine that acts reacts to the message before it starts work. It tries once, on a thread of its own, so
   a slow or failing reaction never holds up the message. Messages that run nothing get an answer and no reaction.
@@ -163,6 +163,27 @@ the facts they need. A few details:
 - **The old private chat** with each bot keeps its buttons working. A message there gets one line that points to the
   group and runs nothing.
 
+#### Late Messages
+
+Telegram holds messages for up to 24 hours. In a group, a machine that gets a message more than 15 minutes after it was
+sent asks before it starts or stops something. It replies with the message's age and `[Launch now] [Discard]` when the
+message would launch an agent, or run `/kill`, `/update` or a configured command. Everything else runs right away:
+answers to prompts, the other built-in commands, and messages that run nothing anyway.
+
+- What it takes to run the message is kept in `pending_actions.json` under `late-<message id>`: the text without the tag,
+  and the file IDs of photos. Photos are downloaded only when they launch.
+- The first tap wins. It removes the record before anything runs, so a second tap, or a message that Telegram delivers
+  twice, can't launch twice. An unanswered question expires after 24 hours.
+- **Launch now** adds the 👀 to the original message.
+- An album counts as late by the time it was sent, and gets one question.
+
+#### Machines That Are Offline
+
+When a message is tagged for another machine, the default machine runs `tailscale status --json`. If that machine is
+offline, it replies "Mac is asleep. It will get this when it wakes, unless that takes more than 24 hours." It compares the
+machine's `host` with the first part of `DNSName`. It says nothing when Tailscale is missing, fails, takes longer than
+three seconds, doesn't know the machine, or is offline itself. Replies to a bot's message are not checked.
+
 ### Callback Queries (Button Presses)
 
 When a user presses an inline keyboard button, Telegram sends a callback query with encoded data. The callback data
@@ -172,7 +193,7 @@ format is:
 {action_type}:{notif_id_prefix}:{choice}
 ```
 
-- **action_type**: `gate`, `question`, `kill`, `retry`, `bead`, `list`, `show`
+- **action_type**: `gate`, `question`, `kill`, `retry`, `bead`, `list`, `show`, `usage`, `late`
 - **notif_id_prefix**: First N characters of the notification ID (enough to match uniquely)
 - **choice**: For gates, a compact branch/group token derived from the normalized envelope; for questions and agent
   controls, the selected option or command token.
@@ -274,7 +295,8 @@ album, then downloads every image and launches one agent prompt with a numbered 
 download fails, the bot sends one error message, removes the staged album, and does not launch an agent.
 
 In a shared group every machine stages the album, because the caption sits on only one of its photos. When the album is
-complete each machine applies the rules to it. One downloads it and the others drop it.
+complete each machine applies the rules to it. One downloads it and the others drop it. An album or photo that arrives
+[late](#late-messages) is downloaded after you tap **Launch now**.
 
 When `SASE_TELEGRAM_LAUNCH_AGENTS_DISABLED` is present, photos, image documents, and albums are ignored before staging
 or file download, so disabled hosts do not call Telegram's file API or create local image files for launch prompts.

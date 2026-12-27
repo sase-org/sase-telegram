@@ -10,7 +10,15 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
-from telegram import Bot, ForceReply, InlineKeyboardMarkup, Message, Update, User
+from telegram import (
+    Bot,
+    ChatMember,
+    ForceReply,
+    InlineKeyboardMarkup,
+    Message,
+    Update,
+    User,
+)
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
 from sase_telegram.credentials import get_bot_token
@@ -356,6 +364,13 @@ def get_me() -> User:
     """Return the bot that the stored token belongs to."""
     bot = _get_bot()
     return _run_async(bot.get_me())
+
+
+@_with_retry
+def get_chat_member(chat_id: str, user_id: int) -> ChatMember:
+    """Return what Telegram knows about one member of a chat."""
+    bot = _get_bot()
+    return _run_async(bot.get_chat_member(chat_id=chat_id, user_id=user_id))
 
 
 @_with_retry

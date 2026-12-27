@@ -81,6 +81,19 @@ Outbound folds setup, credential and network failures into one persisted state i
 - Unexpected errors (for example `Forbidden` or a non-parse `BadRequest`) still log their traceback. Retry attempts
   inside the client log at DEBUG, so an outage costs one line on entry, not three retry warnings per tick.
 
+## Shared Group
+
+With `telegram.group` in SASE's config, every machine sends its notifications to the same
+[group](group.md), each through its own bot. The bot's name and picture show which machine a message is from, so the text
+doesn't repeat it.
+
+- Before it sends, the job checks once per token that the token belongs to this machine's bot. Another bot's token stops
+  it with `bot_mismatch`.
+- The default rate limit is 18 messages per 60 seconds, because Telegram allows a bot 20 a minute in a group.
+- A button works only for the machine that sent it, because Telegram reports the tap to that bot alone.
+
+`sase telegram doctor` shows when this job last sent something, along with the state of the bot.
+
 ## Delivery Cursor
 
 `~/.sase/telegram/last_sent_ts` holds a versioned JSON cursor written atomically through a tempfile and `os.replace`:

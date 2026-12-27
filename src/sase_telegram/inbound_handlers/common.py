@@ -226,6 +226,27 @@ def _send_confirmation(response: ResponseAction, message_id: int) -> None:
         log.warning("Failed to send confirmation reply", exc_info=True)
 
 
+def _reply_dispatch_failure(message: Any, exc: BaseException) -> None:
+    """Best-effort reply when a message's handler raises.
+
+    Only the machine that was handling the message replies, in the
+    originating chat, so the sender learns the message was not processed and
+    can resend it. Callbacks already answer their own queries. Send failures
+    are swallowed and logged.
+    """
+    chat_id = _message_chat_id(message)
+    if chat_id is None:
+        return
+    detail = " ".join(str(exc).split()) or exc.__class__.__name__
+    try:
+        telegram_client.send_message(
+            chat_id,
+            f"Could not process your message ({detail}). Please resend it.",
+        )
+    except Exception:
+        log.warning("Failed to send Telegram dispatch-failure reply", exc_info=True)
+
+
 def _clear_awaiting_feedback_entry(reply_key: str | None, prefix: str) -> None:
     """Stop waiting for *prefix*, whichever of its messages got the reply."""
     if reply_key is not None:

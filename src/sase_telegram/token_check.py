@@ -67,13 +67,14 @@ def check_token() -> None:
     bot = telegram_client.get_me()
     actual = bot.username or ""
     if actual.casefold() != group.me.bot.casefold():
-        raise TelegramBotMismatchError(_mismatch_message(group, actual))
+        raise TelegramBotMismatchError(mismatch_message(group, actual))
     _remember_verified(verified)
     if bot.can_read_all_group_messages is False:
         _warn_privacy_mode(group.me.bot, bot_id)
 
 
-def _mismatch_message(group: Group, actual: str) -> str:
+def mismatch_message(group: Group, actual: str) -> str:
+    """Say that this machine's token belongs to the bot *actual*."""
     owner = group.machine_for_bot(actual)
     whose = f", the bot for {owner.name}" if owner is not None else ""
     return (
@@ -141,4 +142,9 @@ def _store_privacy_notice(bot: str, dedup_key: str) -> None:
     )
 
 
-__all__ = ["TelegramBotMismatchError", "check_token", "verified_bot_path"]
+__all__ = [
+    "TelegramBotMismatchError",
+    "check_token",
+    "mismatch_message",
+    "verified_bot_path",
+]

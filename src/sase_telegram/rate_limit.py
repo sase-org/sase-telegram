@@ -84,6 +84,11 @@ def record_send() -> None:
     _save_timestamps(recent)
 
 
+def last_send_time() -> float | None:
+    """Return when the outbound job last sent something, if it ever did."""
+    return max(_load_timestamps(), default=None)
+
+
 def wait_time() -> float:
     """Return seconds to wait before the next send is allowed, or 0.0."""
     _max_messages, window_seconds = _get_config()

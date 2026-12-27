@@ -27,6 +27,7 @@ _TELEGRAM_GROUP_CONFIG = {
 }
 
 if TYPE_CHECKING:
+    from group_machines import Machine
     from sase.project_tags.catalog import ProjectTagCatalog
 
 
@@ -224,6 +225,27 @@ def join_group(
         monkeypatch.setattr(_group, "get_machine_name", lambda: name)
 
     return _join
+
+
+@pytest.fixture
+def clock() -> list[float]:
+    """The time on the machines of the group; add to it to let time pass."""
+    return [100.0]
+
+
+@pytest.fixture
+def machines(
+    _no_telegram_group: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: list[float],
+) -> "dict[str, Machine]":
+    """Every machine of the shared group, with Telegram and the launcher faked."""
+    from group_machines import MACHINES, Machine
+
+    return {
+        name: Machine(name, tmp_path / name, monkeypatch, clock) for name in MACHINES
+    }
 
 
 @pytest.fixture(autouse=True)

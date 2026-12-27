@@ -13,20 +13,31 @@ from sase_telegram.inbound_handlers.common import (
     _configured_chat_id,
     _message_chat_id,
     _message_id,
+    _reply_dispatch_failure,
+    _telegram_agent_launches_disabled,
 )
 from sase_telegram.inbound_handlers.group_messages import (
+    _explain_asleep,
     _explain_nothing_ran,
     _message_facts,
     _point_to_group,
     _route_message,
     _show_seen,
 )
+from sase_telegram.inbound_handlers.late_messages import (
+    _ask_about_late_message,
+    _is_late,
+    _sent_at,
+)
 from sase_telegram.inbound_handlers.images import (
     _media_group_id,
+    _media_group_item_from_message,
+    _message_caption,
     _stage_media_group_image,
     _handle_photo_message,
     _handle_document_image,
 )
+from sase_telegram.inbound_handlers.commands import _command_asks_when_late
 from sase_telegram.inbound_handlers.callbacks import _handle_callback
 from sase_telegram.inbound_handlers.text_messages import (
     _answers_prompt,
@@ -134,6 +145,46 @@ def _dispatch_one_update(
     return None
 
 
+def _asks_when_late(
+    kind: str,
+    text: str,
+    group: Group,
+    *,
+    answers_prompt: bool,
+    custom_commands: dict[str, CustomCommand] | None,
+) -> bool:
+    """Return whether a message would start or stop something.
+
+    An answer to a prompt runs right away: the prompt itself refuses an answer
+    that comes too late.
+    """
+    if kind == "text":
+        if text.startswith("/"):
+            return _command_asks_when_late(text, group, custom_commands)
+        if answers_prompt:
+            return False
+    return not _telegram_agent_launches_disabled()
+
+
+def _ask_to_run(message: Any, kind: str, routed: Route, *, sent_at: float) -> None:
+    """Ask about a late message, keeping its photo for when it runs."""
+    text = routed.text
+    items = []
+    if kind != "text":
+        text = _message_caption(message, routed) or ""
+        item = _media_group_item_from_message(message, kind)
+        if item is None:
+            raise ValueError("the image has no file")
+        items = [item]
+    _ask_about_late_message(
+        str(_message_chat_id(message)),
+        _message_id(message),
+        sent_at=sent_at,
+        text=text,
+        items=items,
+    )
+
+
 def _dispatch_message(
     update_id: int,
     message: Any,
@@ -158,6 +209,7 @@ def _dispatch_message(
         return kind
 
     routed: Route | None = None
+    answers_prompt = False
     if group is not None:
         chat_id = _message_chat_id(message)
         message_id = _message_id(message)
@@ -169,20 +221,32 @@ def _dispatch_message(
             log.info("Skipping unsupported message type (update_id=%d)", update_id)
             return kind
         facts = _message_facts(message)
-        routed = _route_message(
-            facts, group, answers_prompt=kind == "text" and _answers_prompt(message)
-        )
+        answers_prompt = kind == "text" and _answers_prompt(message)
+        routed = _route_message(facts, group, answers_prompt=answers_prompt)
         if not routed.acts:
             log.info("Leaving a message to another machine (update_id=%d)", update_id)
+            _explain_asleep(routed, group, chat_id=chat_id, message_id=message_id)
             return None
         if _explain_nothing_ran(
             routed, facts, group, chat_id=chat_id, message_id=message_id
         ):
             log.info("Explained why nothing ran (update_id=%d)", update_id)
             return kind
-        _show_seen(chat_id, message_id)
 
     try:
+        if group is not None and routed is not None:
+            sent_at = _sent_at(message)
+            if _is_late(sent_at) and _asks_when_late(
+                kind,
+                routed.text,
+                group,
+                answers_prompt=answers_prompt,
+                custom_commands=custom_commands,
+            ):
+                log.info("Asking about a late message (update_id=%d)", update_id)
+                _ask_to_run(message, kind, routed, sent_at=sent_at)
+                return kind
+            _show_seen(group.chat_id, _message_id(message))
         if kind == "photo":
             log.info("Processing photo message")
             _handle_photo_message(message, routed)
@@ -228,27 +292,6 @@ def _poll_and_dispatch_updates(
     return _dispatch_fetched_updates(
         updates, offset=offset, custom_commands=custom_commands
     )
-
-
-def _reply_dispatch_failure(message: Any, exc: BaseException) -> None:
-    """Best-effort reply when a message's handler raises.
-
-    Only the machine that was handling the message replies, in the
-    originating chat, so the sender learns the message was not processed and
-    can resend it. Callbacks already answer their own queries. Send failures
-    are swallowed and logged.
-    """
-    chat_id = _message_chat_id(message)
-    if chat_id is None:
-        return
-    detail = " ".join(str(exc).split()) or exc.__class__.__name__
-    try:
-        telegram_client.send_message(
-            chat_id,
-            f"Could not process your message ({detail}). Please resend it.",
-        )
-    except Exception:
-        log.warning("Failed to send Telegram dispatch-failure reply", exc_info=True)
 
 
 def _dispatch_fetched_updates(

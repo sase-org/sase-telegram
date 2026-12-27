@@ -19,7 +19,7 @@ from sase_telegram.custom_commands import (
     run_custom_command,
 )
 from sase_telegram.formatting import markdown_to_telegram_v2
-from sase_telegram.group import load_group
+from sase_telegram.group import Group, load_group
 from sase_telegram.inbound_handlers.group_messages import _send_group_reply
 from sase_telegram.inbound_handlers.update_command import _handle_update_command
 from sase_telegram.inbound_handlers.macro_commands import (
@@ -167,25 +167,50 @@ def _handle_custom_command(command: CustomCommand, args_text: str) -> None:
         )
 
 
+#: Built-in commands that stop or replace something. They and the custom
+#: commands ask first when they arrive late.
+_COMMANDS_THAT_ASK_WHEN_LATE = frozenset({"kill", "update"})
+
+
+def _split_command(text: str) -> tuple[str, str, str]:
+    """Return a command's name as typed, the bot it names, and its arguments."""
+    parts = text.split(None, 1)
+    name, _, bot = parts[0][1:].partition("@")
+    return name, bot, parts[1] if len(parts) > 1 else ""
+
+
+def _names_another_bot(bot: str, group: Group) -> bool:
+    return bool(bot) and group.machine_for_tag(bot) != group.me
+
+
+def _command_asks_when_late(
+    text: str, group: Group, custom_commands: dict[str, CustomCommand] | None
+) -> bool:
+    """Return whether a late *text* needs a question before it runs."""
+    name, bot, _args = _split_command(text)
+    if _names_another_bot(bot, group):
+        return False  # It is refused, so there is nothing to ask.
+    command = name.lower()
+    return command in _COMMANDS_THAT_ASK_WHEN_LATE or command in (custom_commands or {})
+
+
 def _handle_command(
     text: str,
     message: Any | None = None,
     custom_commands: dict[str, CustomCommand] | None = None,
 ) -> None:
     """Dispatch a slash command (e.g. '/kill agent') to the appropriate handler."""
-    parts = text.split(None, 1)
-    name, _, bot = parts[0][1:].partition("@")  # strip prefix and @bot suffix
+    name, bot, args = _split_command(text)
     command = name.lower()
-    args = parts[1] if len(parts) > 1 else ""
 
     # A reply or a tag can bring a command here that names another bot.
     group = load_group() if bot else None
-    if group is not None and group.machine_for_tag(bot) != group.me:
+    if group is not None and _names_another_bot(bot, group):
         _send_group_reply(
             group.chat_id,
             getattr(message, "message_id", None),
             f"Nothing ran. Your message came to {group.me.name}, but "
-            f"<code>{html.escape(parts[0])}</code> names another bot. Use "
+            f"<code>/{html.escape(f'{name}@{bot}')}</code> names another bot. Use "
             f"<code>/{html.escape(name)}</code> to run it on {group.me.name}.",
         )
         return

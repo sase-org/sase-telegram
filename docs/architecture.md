@@ -31,6 +31,9 @@ group.py
 token_check.py
   getMe check that the token is this machine's bot
      │
+machine_status.py
+  Asks Tailscale whether another machine is offline
+     │
 degraded.py
   Persisted credential/network outage states + notices
      │
@@ -40,6 +43,9 @@ callback_data.py
 pdf_convert.py
   Markdown → PDF via SASE renderer
 ```
+
+`sase_command.py` mounts `sase telegram` through the `sase_commands` entry point, and `doctor.py` implements
+`sase telegram doctor`. Neither is part of the two jobs.
 
 ## Data Flow
 
@@ -101,6 +107,13 @@ pdf_convert.py
 - **Token check**: In a group, `getMe` must name the bot listed for this machine before the receiver polls or outbound
   sends. A token on the wrong machine would make two machines read one bot. A good result is remembered in
   `verified_bot.json` by bot ID, because outbound is a fresh process every tick.
+- **Late messages**: In a group, a message that would start or stop something and arrives over 15 minutes late is stored
+  as a pending action with a question. Removing the record is the claim, and it happens before the message runs: an
+  interrupted launch is lost rather than run twice. The record's key is the message ID, so a redelivered message shares it.
+- **Offline machines**: Only the default machine reports a tagged machine as offline, and only when Tailscale clearly says
+  so. A machine that is cut off itself sees all the others as offline, so its own state is checked first.
+- **Doctor changes nothing**: It never calls `getUpdates`, which belongs to the receiver, and it looks up the token without
+  writing the failure cache that the jobs read.
 - **Rate limiting**: A sliding-window limiter (default 8 messages / 15 seconds, or 18 / 60 seconds in a group, where
   Telegram allows 20 a minute) prevents hitting Telegram's flood limits. Timestamps are persisted to `rate_limit.json`
   so the window survives process restarts.
