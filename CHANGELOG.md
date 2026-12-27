@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.36](https://github.com/sase-org/sase-telegram/compare/v0.4.35...v0.4.36) (2026-12-27)
+
+
+### Features
+
+* **gate:** show copy buttons and tappable code on Telegram gates ([fa410e9](https://github.com/sase-org/sase-telegram/commit/fa410e9ffc0d04a986d4f36446e4238ac0a2a9ef))
+
 ## [0.4.35](https://github.com/sase-org/sase-telegram/compare/v0.4.34...v0.4.35) (2026-12-27)
 
 
