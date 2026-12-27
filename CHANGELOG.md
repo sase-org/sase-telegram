@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.37](https://github.com/sase-org/sase-telegram/compare/v0.4.36...v0.4.37) (2026-12-27)
+
+
+### Features
+
+* **telegram:** keep typed answers and copied prompts on the right machine ([6acc493](https://github.com/sase-org/sase-telegram/commit/6acc4931aac50b0120c916b60f62167160ab2fe1))
+* **telegram:** route every group message to exactly one machine ([477b0d0](https://github.com/sase-org/sase-telegram/commit/477b0d0a8839328fcb922395a82a13294b2b93bb))
+
 ## [0.4.36](https://github.com/sase-org/sase-telegram/compare/v0.4.35...v0.4.36) (2026-12-27)
 
 
