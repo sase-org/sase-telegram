@@ -36,6 +36,7 @@ from sase_telegram.gate_flow import (
     option_index,
 )
 from sase_telegram.gate_inputs import GateInputStep, encode_input_token
+from sase_telegram.group import copied_prompt_tag
 from sase_telegram.question_flow import (
     CUSTOM_SELECTED_LABEL,
     is_multi_select,
@@ -55,6 +56,10 @@ EXPANDABLE_THRESHOLD = 500
 
 # Telegram's limit for the text one copy button can hold
 COPY_TEXT_MAX = 256
+
+#: How a prompt in the shared group asks for a typed answer. Inbound looks for
+#: it in the message being replied to, so it can recognise a finished prompt.
+REPLY_REQUEST = "Reply to this message"
 
 # Max chars of prompt text to display in workflow-complete messages
 PROMPT_DISPLAY_MAX = 1000
@@ -192,7 +197,7 @@ def build_fork_copy_text(
     vcs_tag: str | None = None,
     cl_name: str | None = None,
 ) -> str | None:
-    """Build Telegram copy text for forking an agent."""
+    """Build Telegram copy text for forking an agent on this machine."""
     if not isinstance(agent_name, str) or not agent_name.strip():
         return None
 
@@ -214,7 +219,7 @@ def build_fork_copy_text(
         if displayed_vcs_tag:
             fork_text = f"{displayed_vcs_tag} {fork_text}"
 
-    return fork_text
+    return f"{copied_prompt_tag()}{fork_text}"
 
 
 def display_safe_stem(stem: str) -> str:
@@ -1453,8 +1458,14 @@ def _gate_input_header(step: GateInputStep) -> str:
     return f"📝 *Input {step.position}/{step.total}*"
 
 
-def format_gate_input_prompt(step: GateInputStep) -> str:
-    """Render one declared-input step prompt for the Telegram step flow."""
+def format_gate_input_prompt(
+    step: GateInputStep, *, ask_for_reply: bool = False
+) -> str:
+    """Render one declared-input step prompt for the Telegram step flow.
+
+    *ask_for_reply* says that a typed value has to be a reply. A message can't
+    carry both buttons and a reply box, and this one needs its buttons.
+    """
     field = step.field
     lines = [
         _gate_input_header(step),
@@ -1470,6 +1481,8 @@ def format_gate_input_prompt(step: GateInputStep) -> str:
         lines.append(escape_markdown_v2("Optional — use Skip to leave it unset."))
     if field.repeatable and field.type is not InputType.ENUM:
         lines.append(escape_markdown_v2("Send one value per line."))
+    if ask_for_reply and field.type is not InputType.ENUM:
+        lines.append(escape_markdown_v2(f"✍️ {REPLY_REQUEST}."))
     return "\n".join(lines)
 
 

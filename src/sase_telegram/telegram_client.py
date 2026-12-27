@@ -10,7 +10,7 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
-from telegram import Bot, InlineKeyboardMarkup, Message, Update, User
+from telegram import Bot, ForceReply, InlineKeyboardMarkup, Message, Update, User
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
 from sase_telegram.credentials import get_bot_token
@@ -176,7 +176,7 @@ def _call_with_entity_fallback(
 def _send_chunk(
     chat_id: str,
     text: str,
-    reply_markup: InlineKeyboardMarkup | None = None,
+    reply_markup: InlineKeyboardMarkup | ForceReply | None = None,
     parse_mode: str | None = None,
     reply_to_message_id: int | None = None,
     disable_notification: bool | None = None,
@@ -213,7 +213,7 @@ def delivered_chunks(exc: BaseException) -> int | None:
 def send_message(
     chat_id: str,
     text: str,
-    reply_markup: InlineKeyboardMarkup | None = None,
+    reply_markup: InlineKeyboardMarkup | ForceReply | None = None,
     parse_mode: str | None = None,
     reply_to_message_id: int | None = None,
     disable_notification: bool | None = None,

@@ -15,6 +15,7 @@ from sase_telegram.formatting import (
     display_vcs_refs_in_text,
     escape_markdown_v2,
 )
+from sase_telegram.group import copied_prompt_tag
 from sase_telegram.inbound import normalize_launch_macro_at_refs
 from sase_telegram.inbound_handlers.common import _COPY_TEXT_MAX
 
@@ -331,17 +332,18 @@ def _build_agent_action_keyboard(
     include_kill: bool = True,
 ) -> InlineKeyboardMarkup:
     """Build the standard per-agent Fork/Wait/Kill/Retry controls."""
+    machine_tag = copied_prompt_tag()
     vcs_prefix = _agent_vcs_prefix(prompt_for_vcs, agent_name)
-    fork_text = f"{vcs_prefix}#fork:{agent_name} "
-    wait_text = f"{vcs_prefix}%w:{agent_name} "
+    fork_text = f"{machine_tag}{vcs_prefix}#fork:{agent_name} "
+    wait_text = f"{machine_tag}{vcs_prefix}%w:{agent_name} "
 
     retry_prompt = _build_retry_prompt_for_agent(agent_name, retry_source_prompt)
     if retry_prompt:
         retry_prompt = display_vcs_refs_in_text(retry_prompt)
-    if retry_prompt and len(retry_prompt) <= _COPY_TEXT_MAX:
+    if retry_prompt and len(machine_tag) + len(retry_prompt) <= _COPY_TEXT_MAX:
         retry_button = InlineKeyboardButton(
             "🔄 Retry",
-            copy_text=CopyTextButton(text=retry_prompt),
+            copy_text=CopyTextButton(text=f"{machine_tag}{retry_prompt}"),
         )
     elif retry_prompt:
         pending_actions.add(

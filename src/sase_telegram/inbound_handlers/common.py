@@ -117,6 +117,17 @@ def _callback_chat_id(callback_query: Any, action: dict[str, Any] | None) -> str
     return _configured_chat_id()
 
 
+def _card_chat_id(callback_query: Any, action: dict[str, Any] | None) -> str | None:
+    """Return the chat that holds the card of *action*.
+
+    The tapped message can be in another chat: a card sent before the shared
+    group existed stays in the private chat, but its prompts go to the group.
+    """
+    if action and action.get("chat_id") is not None:
+        return str(action["chat_id"])
+    return _callback_chat_id(callback_query, action)
+
+
 def _answer_callback(callback_query: Any | None, text: str | None) -> None:
     if callback_query is None:
         return
@@ -216,7 +227,7 @@ def _send_confirmation(response: ResponseAction, message_id: int) -> None:
 
 
 def _clear_awaiting_feedback_entry(reply_key: str | None, prefix: str) -> None:
+    """Stop waiting for *prefix*, whichever of its messages got the reply."""
     if reply_key is not None:
         clear_awaiting_feedback(reply_key)
-    else:
-        clear_awaiting_feedback_by_prefix(prefix)
+    clear_awaiting_feedback_by_prefix(prefix)

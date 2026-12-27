@@ -261,19 +261,20 @@ def clear_awaiting_feedback(key: str | None = None) -> None:
         AWAITING_FEEDBACK_PATH.unlink(missing_ok=True)
 
 
-def clear_awaiting_feedback_by_prefix(prefix: str) -> str | None:
-    """Drop the awaiting-feedback entry whose ``prefix`` matches.
+def clear_awaiting_feedback_by_prefix(prefix: str) -> None:
+    """Drop every awaiting-feedback entry whose ``prefix`` matches.
 
-    Returns the key that was cleared, or ``None`` if no entry matched.
-    Used by externally-handled cleanup, where the originating key may not
-    be known but the action prefix is.
+    One answer can be awaited under two messages, its card and the reply box
+    opened for it, and finishing it settles both.
     """
     data = _load_awaiting_map()
-    for key, entry in data.items():
-        if entry.get("prefix") == prefix:
-            clear_awaiting_feedback(key)
-            return key
-    return None
+    kept = {key: entry for key, entry in data.items() if entry.get("prefix") != prefix}
+    if len(kept) == len(data):
+        return
+    if kept:
+        _save_awaiting_map(kept)
+    else:
+        AWAITING_FEEDBACK_PATH.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

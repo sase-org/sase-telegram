@@ -202,6 +202,9 @@ Quiet auto receipts: plan-decision `%auto` notifications tagged `plan_decisions_
 
 Plan PDFs prepend a Decisions table before Properties/body with decision callouts as labelled blockquotes; every branch is retained.
 
+In a shared group, the Fork, Wait and Retry prompts of a non-default machine
+[start with its tag](inbound.md#copied-prompts-in-a-shared-group).
+
 #### Copying from a gate
 
 A custom gate can declare exact values in `presentation.copy`. Each one of up to 256 characters, Telegram's limit for a

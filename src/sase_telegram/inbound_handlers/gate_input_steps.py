@@ -150,8 +150,9 @@ def _advance_gate_input(
         )
         if chat_id is None:
             return
-        _send_gate_input_prompt(prefix, view, progress, chat_id=chat_id)
-        _answer_callback(callback_query, "Answer the input prompt below")
+        _send_gate_input_prompt(
+            prefix, view, progress, chat_id=chat_id, callback_query=callback_query
+        )
         return
 
     base_inputs = submitted_option_inputs(view, progress)

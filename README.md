@@ -79,12 +79,12 @@ for existing SASE configurations.
 - **Outbound notifications** — sends unread, non-silent SASE notifications to Telegram, minus rows suppressed by shared `ace.notification_rules` (`telegram: false`)
 - **Rate limiting** — sliding-window rate limiter prevents message flooding
 - **Exclusive outbound locking** — prevents concurrent outbound runs from duplicating sends
-- **Two-step feedback** — press a Feedback/Custom button, then type your response
+- **Two-step feedback** — press a Feedback/Custom button, then type your response; in a shared group a reply box opens for it
 - **Agent launching** — send a text message to spawn a new sase agent from Telegram
 - **Auto-naming** — agents launched from Telegram automatically get assigned names
 - **macro expansion** — agent prompts expand macro references (e.g. `#mentor`)
 - **Multi-model directives** — use `%{%m:opus | %m:sonnet}` to launch the same prompt across multiple models
-- **Copy-text buttons** — Fork, Wait, Retry, Redo, plan, and Patch buttons copy pre-filled text to your clipboard
+- **Copy-text buttons** — Fork, Wait, Retry, Redo, plan, and Patch buttons copy pre-filled text to your clipboard, tagged with the machine when it isn't a shared group's default
 - **Copyable gates** — values a custom gate declares get copy buttons below its decisions, and backtick text in gate
   notes is tappable code ([details](docs/outbound.md#copying-from-a-gate))
 - **Photo/document handling** — send photos, albums, or image documents to launch agents with visual context
@@ -326,6 +326,7 @@ src/sase_telegram/
 ├── inbound.py               # Pure logic: callback decoding, two-step feedback, photo handling
 ├── inbound_handlers/        # Telegram update handlers (layered; script only wires run modes)
 │   ├── common.py            # Shared chat/message/callback primitives
+│   ├── typed_answers.py     # Waiting for a typed answer, with a reply box in a group
 │   ├── project_context.py   # Project tag parsing and workspace resolution
 │   ├── agent_launch.py      # Launching agents from Telegram
 │   ├── questions.py         # User-question callbacks and answers

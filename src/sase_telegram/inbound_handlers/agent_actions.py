@@ -12,6 +12,7 @@ from sase_telegram.formatting import (
     display_vcs_refs_in_text,
     escape_markdown_v2,
 )
+from sase_telegram.group import copied_prompt_tag
 from sase_telegram.inbound_handlers.common import _COPY_TEXT_MAX
 from sase_telegram.inbound_handlers.agent_launch import _get_agent_retry_prompt
 
@@ -66,15 +67,18 @@ def _send_kill_result(
             redo_prompt = _build_redo_prompt_for_killed_agent(redo_source_prompt)
             if redo_prompt:
                 redo_prompt = display_vcs_refs_in_text(redo_prompt)
+            machine_tag = copied_prompt_tag()
             # Telegram CopyTextButton limit is 256 characters
             keyboard: InlineKeyboardMarkup | None = None
-            if redo_prompt and len(redo_prompt) <= _COPY_TEXT_MAX:
+            if redo_prompt and len(machine_tag) + len(redo_prompt) <= _COPY_TEXT_MAX:
                 keyboard = InlineKeyboardMarkup(
                     [
                         [
                             InlineKeyboardButton(
                                 "🔄 Redo",
-                                copy_text=CopyTextButton(text=redo_prompt),
+                                copy_text=CopyTextButton(
+                                    text=f"{machine_tag}{redo_prompt}"
+                                ),
                             ),
                         ]
                     ]
@@ -179,7 +183,9 @@ def _handle_retry_from_callback(callback_query: Any, agent_name: str) -> None:
         return
 
     chat_id = credentials.get_chat_id()
-    prompt = retry_info["prompt"]
+    # Tagged here, not when stored, so that a button from before this machine
+    # joined the group gets its tag too.
+    prompt = f"{copied_prompt_tag()}{retry_info['prompt']}"
     telegram_client.send_message(chat_id, prompt)
     telegram_client.answer_callback_query(callback_query.id, "Prompt sent")
     pending_actions.remove(retry_key)
@@ -319,6 +325,7 @@ def _handle_fork_command() -> None:
         telegram_client.send_message(chat_id, "No running agents to fork.")
         return
 
+    machine_tag = copied_prompt_tag()
     buttons: list[list[InlineKeyboardButton]] = []
     for a, name in named_agents:
         vcs_prefix = ""
@@ -327,7 +334,7 @@ def _handle_fork_command() -> None:
             if vcs_tag:
                 vcs_prefix = display_vcs_refs_in_text(vcs_tag)
         # #fork:<name> implies %w:<name>; no explicit wait directive needed.
-        fork_text = f"{vcs_prefix}#fork:{name} "
+        fork_text = f"{machine_tag}{vcs_prefix}#fork:{name} "
         buttons.append(
             [
                 InlineKeyboardButton(

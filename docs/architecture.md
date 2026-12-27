@@ -104,7 +104,10 @@ pdf_convert.py
   Telegram allows 20 a minute) prevents hitting Telegram's flood limits. Timestamps are persisted to `rate_limit.json`
   so the window survives process restarts.
 - **Two-step feedback isolation**: Feedback/custom flows are keyed by the originating Telegram message ID. A user can
-  reply to the relevant message without overwriting other active feedback flows.
+  reply to the relevant message without overwriting other active feedback flows. In a group, the flow is also keyed by
+  the reply box the bot opens for it, and finishing the flow drops both entries.
+- **Copied prompts**: In a group, `group.copied_prompt_tag()` puts `@<machine> ` in front of every prompt that a
+  non-default machine offers to copy, because an untagged prompt would run on the default machine.
 - **Parse mode fallback**: Only when Telegram rejects the message's entities (a `BadRequest` such as "Can't parse
   entities"), the client resends that message or edit as plain text. Timeouts, network errors and Bad Gateway, rate
   limits, `Forbidden`, `InvalidToken`, and credential errors never trigger the fallback; they reach the retry wrapper

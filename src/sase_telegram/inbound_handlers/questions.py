@@ -14,10 +14,8 @@ from sase_telegram.formatting import (
 )
 from sase_telegram.inbound import (
     ResponseAction,
-    clear_awaiting_feedback,
     clear_awaiting_feedback_by_prefix,
     load_awaiting_feedback,
-    save_awaiting_feedback,
 )
 from sase_telegram.inbound_handlers.common import (
     _message_chat_id,
@@ -29,7 +27,9 @@ from sase_telegram.inbound_handlers.common import (
     _callback_chat_id,
     _answer_callback,
     _answer_resolved_callback,
+    _clear_awaiting_feedback_entry,
 )
+from sase_telegram.inbound_handlers.typed_answers import _await_typed_answer
 
 import logging
 
@@ -143,6 +143,8 @@ def _handle_question_decision(
     origin_message_id: int | None,
     decision: question_flow.QuestionDecision,
 ) -> None:
+    # A typed answer to an old private-chat card arrives in the shared group.
+    card_chat_id = decision.progress.chat_id or chat_id
     if decision.kind == "toggle":
         question_flow.save_progress(response_dir, decision.progress)
         question = question_flow.current_question(request, decision.progress)
@@ -164,18 +166,16 @@ def _handle_question_decision(
 
     if decision.kind == "await_custom":
         question_flow.save_progress(response_dir, decision.progress)
-        key = (
-            str(decision.progress.active_message_id)
-            if decision.progress.active_message_id is not None
-            else prefix
-        )
-        save_awaiting_feedback(
-            key,
+        asked = _await_typed_answer(
+            callback_query,
             prefix,
             {"action_type": "question", "response_dir": response_dir},
+            wanted="answer",
+            private_toast="Send your answer as a text message",
+            card_chat_id=card_chat_id,
+            card_message_id=decision.progress.active_message_id,
         )
-        _answer_callback(callback_query, "Send your answer as a text message")
-        if origin_message_id is not None:
+        if asked and origin_message_id is not None:
             telegram_client.edit_message_reply_markup(
                 chat_id,
                 origin_message_id,
@@ -185,7 +185,7 @@ def _handle_question_decision(
 
     if origin_message_id is not None and decision.kind != "complete":
         _edit_question_answered(
-            chat_id=chat_id,
+            chat_id=card_chat_id,
             message_id=origin_message_id,
             request=request,
             answered_index=decision.answered_index,
@@ -258,7 +258,7 @@ def _handle_question_decision(
         return
     if origin_message_id is not None:
         _edit_question_answered(
-            chat_id=chat_id,
+            chat_id=card_chat_id,
             message_id=origin_message_id,
             request=request,
             answered_index=decision.answered_index,
@@ -374,21 +374,6 @@ def _handle_question_callback(callback_query: Any, pending: dict[str, Any]) -> N
     )
 
 
-def _awaiting_key_from_progress(
-    progress: question_flow.QuestionProgress, fallback: str
-) -> str:
-    if progress.active_message_id is not None:
-        return str(progress.active_message_id)
-    return fallback
-
-
-def _clear_question_awaiting(reply_key: str | None, prefix: str) -> None:
-    if reply_key is not None:
-        clear_awaiting_feedback(reply_key)
-    else:
-        clear_awaiting_feedback_by_prefix(prefix)
-
-
 def _handle_question_text_message(
     message: Any,
     text: str,
@@ -420,7 +405,7 @@ def _handle_question_text_message(
 
     response_path = question_flow.response_path(response_dir)
     if response_path.exists():
-        _clear_question_awaiting(reply_key, prefix)
+        _clear_awaiting_feedback_entry(reply_key, prefix)
         pending_actions.remove(prefix)
         question_flow.clear_progress(response_dir)
         telegram_client.send_message(chat_id, "This action has already been handled")
@@ -429,7 +414,7 @@ def _handle_question_text_message(
     try:
         request = question_flow.load_question_request(response_dir)
     except (OSError, json.JSONDecodeError):
-        _clear_question_awaiting(reply_key, prefix)
+        _clear_awaiting_feedback_entry(reply_key, prefix)
         pending_actions.remove(prefix)
         question_flow.clear_progress(response_dir)
         telegram_client.send_message(chat_id, "This question request has expired")
@@ -460,10 +445,5 @@ def _handle_question_text_message(
         origin_message_id=progress.active_message_id,
         decision=decision,
     )
-    clear_awaiting_feedback(
-        reply_key
-        if reply_key is not None
-        else _awaiting_key_from_progress(progress, prefix)
-    )
-    clear_awaiting_feedback_by_prefix(prefix)
+    _clear_awaiting_feedback_entry(reply_key, prefix)
     return True

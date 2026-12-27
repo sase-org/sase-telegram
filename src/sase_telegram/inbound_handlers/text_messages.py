@@ -11,8 +11,6 @@ from sase_telegram.gate_flow import (
     load_gate_view,
 )
 from sase_telegram.inbound import (
-    clear_awaiting_feedback,
-    clear_awaiting_feedback_by_prefix,
     load_awaiting_feedback,
     normalize_launch_macro_at_refs,
     process_text_message,
@@ -35,6 +33,7 @@ from sase_telegram.inbound_handlers.questions import _handle_question_text_messa
 from sase_telegram.inbound_handlers.gate_input_steps import (
     _handle_gate_input_text_message,
 )
+from sase_telegram.inbound_handlers.typed_answers import _asked_for_typed_answer
 from sase_telegram.inbound_handlers.commands import _handle_command
 
 import logging
@@ -64,18 +63,12 @@ def _pending_action_exists(prefix: str) -> bool:
         return True
 
 
-def _clear_stale_awaiting_feedback_entry(reply_key: str | None, prefix: str) -> None:
-    if reply_key is not None:
-        clear_awaiting_feedback(reply_key)
-    clear_awaiting_feedback_by_prefix(prefix)
-
-
 def _clear_stale_awaiting_feedback(reply_key: str | None) -> str | None:
     prefix = _awaiting_feedback_prefix(reply_key)
     if prefix is None or _pending_action_exists(prefix):
         return None
 
-    _clear_stale_awaiting_feedback_entry(reply_key, prefix)
+    _clear_awaiting_feedback_entry(reply_key, prefix)
     return prefix
 
 
@@ -197,8 +190,8 @@ def _handle_text_message(
                 pending_actions.remove(response.notif_id_prefix)
                 _clear_awaiting_feedback_entry(reply_key, response.notif_id_prefix)
             return
-        # Clear only the matched awaiting entry — leaves other concurrent
-        # flows intact.
+        # Clear only this answer's entries — leaves other concurrent flows
+        # intact.
         _clear_awaiting_feedback_entry(reply_key, response.notif_id_prefix)
         if _is_decision_plan_feedback(action, response):
             # Decision-plan feedback settles later: keep the pending action
@@ -215,6 +208,12 @@ def _handle_text_message(
             except GateError:
                 pass
         _send_confirmation(response, message.message_id)
+        return
+
+    if _asked_for_typed_answer(reply_to):
+        # The reply box stays open on the phone after the prompt was answered
+        # elsewhere. This text was meant for that prompt, not for an agent.
+        _send_stale_awaiting_feedback_reply(message)
         return
 
     if _telegram_agent_launches_disabled():

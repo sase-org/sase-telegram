@@ -291,8 +291,9 @@ def _start_or_submit_gate_selection(
     if chat_id is None:
         _answer_callback(callback_query, "This request has expired")
         return
-    _send_gate_input_prompt(prefix, view, progress, chat_id=chat_id)
-    _answer_callback(callback_query, "Answer the input prompt below")
+    _send_gate_input_prompt(
+        prefix, view, progress, chat_id=chat_id, callback_query=callback_query
+    )
 
 
 def _handle_gate_callback(callback_query: Any, pending: dict[str, Any]) -> None:

@@ -10,6 +10,7 @@ from sase_telegram.formatting import (
     display_project_name,
     display_vcs_refs_in_text,
 )
+from sase_telegram.group import copied_prompt_tag
 from sase_telegram.macro_compat import list_patch_macro_tags
 
 import logging
@@ -48,6 +49,7 @@ def _handle_changes_command(args: str) -> None:
         telegram_client.send_message(chat_id, message)
         return
 
+    machine_tag = copied_prompt_tag()
     total = len(entries)
     for start in range(0, total, _CHANGES_BUTTON_CHUNK_SIZE):
         chunk = entries[start : start + _CHANGES_BUTTON_CHUNK_SIZE]
@@ -66,7 +68,9 @@ def _handle_changes_command(args: str) -> None:
             [
                 InlineKeyboardButton(
                     _changes_button_label(entry, filtered=project is not None),
-                    copy_text=CopyTextButton(text=display_vcs_refs_in_text(entry.tag)),
+                    copy_text=CopyTextButton(
+                        text=f"{machine_tag}{display_vcs_refs_in_text(entry.tag)}"
+                    ),
                 )
             ]
             for entry in chunk

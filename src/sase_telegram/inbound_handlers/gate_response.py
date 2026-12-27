@@ -17,6 +17,7 @@ from sase_telegram.gate_flow import (
     save_progress as save_gate_progress,
 )
 from sase_telegram.gate_inputs import current_step
+from sase_telegram.group import load_group
 from sase_telegram.inbound import (
     ResponseAction,
     clear_awaiting_feedback_by_prefix,
@@ -29,11 +30,13 @@ from sase_telegram.inbound_handlers.common import (
     _action_message_id,
     _callback_origin_message_id,
     _callback_chat_id,
+    _card_chat_id,
     _answer_callback,
     _gate_error_answer_text,
     _send_confirmation,
 )
 from sase_telegram.inbound_handlers.keyboard_cleanup import dismiss_button_with_retry
+from sase_telegram.inbound_handlers.typed_answers import _await_typed_answer
 
 import logging
 
@@ -46,7 +49,7 @@ def _dismiss_gate_callback(
     prefix: str,
 ) -> None:
     message_id = _action_message_id(action)
-    chat_id = _callback_chat_id(callback_query, action)
+    chat_id = _card_chat_id(callback_query, action)
     dismiss_button_with_retry(prefix, chat_id, message_id)
     pending_actions.remove(prefix)
     clear_awaiting_feedback_by_prefix(prefix)
@@ -178,7 +181,7 @@ def _disable_decision_controls(
 ) -> None:
     """Disable a submitted decision card without dropping its recovery state."""
     message_id = _action_message_id(action)
-    chat_id = _callback_chat_id(callback_query, action)
+    chat_id = _card_chat_id(callback_query, action)
     if message_id is None or chat_id is None:
         return
     try:
@@ -270,11 +273,6 @@ def _begin_gate_feedback(
             persist_decision_submit_context(view, progress, callback_query, action)
     except Exception:
         pass
-    key = (
-        str(progress.active_message_id)
-        if progress.active_message_id is not None
-        else prefix
-    )
     entry: dict[str, Any] = {
         "action_type": "gate",
         "bundle_path": str(view.bundle_path),
@@ -283,17 +281,25 @@ def _begin_gate_feedback(
     }
     if review_revision is not None:
         entry["review_revision"] = int(review_revision)
-    save_awaiting_feedback(key, prefix, entry)
+    message_id = _action_message_id(action)
+    chat_id = _card_chat_id(callback_query, action)
     # Plan-review feedback asks for a reply to the review card and carries
     # the current vector as provisional values; generic gates keep the
     # long-standing two-step toast and flow.
-    if view.decisions:
-        _answer_callback(callback_query, "Reply to the review message with feedback")
-    else:
-        _answer_callback(callback_query, "Send the required feedback as a text message")
-    message_id = _action_message_id(action)
-    chat_id = _callback_chat_id(callback_query, action)
-    if message_id is not None and chat_id is not None:
+    asked = _await_typed_answer(
+        callback_query,
+        prefix,
+        entry,
+        wanted="feedback",
+        private_toast=(
+            "Reply to the review message with feedback"
+            if view.decisions
+            else "Send the required feedback as a text message"
+        ),
+        card_chat_id=progress.chat_id or chat_id,
+        card_message_id=progress.active_message_id,
+    )
+    if asked and message_id is not None and chat_id is not None:
         telegram_client.edit_message_reply_markup(
             chat_id, message_id, reply_markup=None
         )
@@ -305,12 +311,22 @@ def _send_gate_input_prompt(
     progress: GateProgress,
     *,
     chat_id: str,
+    callback_query: Any | None = None,
 ) -> None:
-    """Send the current input step as a new message and re-point the awaiting entry."""
+    """Send the current input step as a new message and re-point the awaiting entry.
+
+    In a group the prompt always goes to the group, even for a tap on an old
+    private-chat card: text sent in the private chat runs nothing.
+    """
     step = current_step(view, progress)
     if step is None:
         return
-    text = format_gate_input_prompt(step)
+    group = load_group()
+    toast = "Answer the input prompt below"
+    if group is not None and chat_id != group.chat_id:
+        chat_id = group.chat_id
+        toast = "Answer the input prompt in the group"
+    text = format_gate_input_prompt(step, ask_for_reply=group is not None)
     keyboard = render_gate_input_keyboard(prefix, step, progress.input_values or {})
     sent = telegram_client.send_message(
         chat_id, text, reply_markup=keyboard, parse_mode="MarkdownV2"
@@ -324,3 +340,4 @@ def _send_gate_input_prompt(
             "bundle_path": str(view.bundle_path),
         },
     )
+    _answer_callback(callback_query, toast)

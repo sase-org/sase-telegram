@@ -119,6 +119,18 @@ def load_group() -> Group | None:
     return _parse_group(telegram["group"], get_machine_name())
 
 
+def copied_prompt_tag() -> str:
+    """Return what a prompt copied from this machine's messages starts with.
+
+    An untagged prompt runs on the default machine, so every other machine
+    puts its own ``@<machine> `` in front of the prompts it offers to copy.
+    """
+    group = load_group()
+    if group is None or group.is_default:
+        return ""
+    return f"@{group.me.name} "
+
+
 def _load_telegram_config() -> Any:
     """Return the ``telegram`` section of the merged config."""
     try:
@@ -356,6 +368,7 @@ __all__ = [
     "Route",
     "TelegramGroupConfigError",
     "Verdict",
+    "copied_prompt_tag",
     "load_group",
     "route",
 ]

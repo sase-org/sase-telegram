@@ -186,8 +186,21 @@ For `feedback` and `custom` choices, the flow is:
 4. The next reply to that Telegram message completes the action (feedback carries the current decision vector as provisional values with its displayed `review_revision`, and can itself become stale); if only one feedback flow exists, a plain text
    message can complete it as a compatibility fallback:
    - The feedback/custom text is written to the response file
-   - `awaiting_feedback.json` is cleared
+   - Every `awaiting_feedback.json` entry of this action is cleared
    - The pending action is removed
+
+##### In a Shared Group
+
+With `telegram.group`, a typed answer has to be a reply, because unreplied text is an ordinary message for some machine:
+
+- After a `feedback` or `custom` tap, the bot sends `✍️ Reply to this message with your feedback.` (or `answer`) under
+  the card, which opens Telegram's reply box. A reply to that message or to the card completes the action, and both
+  stop waiting. If the message can't be sent, the card keeps its buttons.
+- Gate input prompts keep their Skip and Cancel buttons, because one message can't have both buttons and a reply box.
+  They end with `✍️ Reply to this message.` unless only their buttons can answer.
+- A reply to one of these prompts after it was answered or cancelled gets `This action has already been handled` and
+  launches nothing.
+- A tap on an old card in the private chat works too. Its reply box and input prompts appear in the group.
 
 ### Text Messages
 
@@ -250,11 +263,18 @@ When a text message or photo triggers an agent launch:
   chat-scoped project in `~/.sase/telegram/project_context.json` for later `/bead` commands
 - **Launch confirmation**: A message is sent back with Fork and Wait copy-text buttons, plus Kill and Retry controls
 
+### Copied Prompts in a Shared Group
+
+An untagged message runs on the group's default machine. So on every other machine, each prompt the bot offers to copy
+starts with `@<machine> `: Fork, Wait, Retry and Redo, `/fork`, the Fork buttons in `/show`, and the `/changes` tags.
+The tag counts toward the 256 characters a copy button can hold. A longer Retry or Redo prompt is sent as a message, also
+with the tag. Copy buttons for values, such as question and gate snippets, stay as they are.
+
 ## Patch Tags
 
 `/changes` lists active Patches, excluding Submitted, Archived, and Reverted entries. `/changes <project>` filters by
 exact project name. Each listed Patch gets a copy-text button containing only the workflow tag, for example
-`#hg:foobar`.
+`#hg:foobar`, or `@apollo #hg:foobar` from a [non-default machine](#copied-prompts-in-a-shared-group).
 
 If workflow detection fails for some entries, the command still shows the entries it can resolve and includes a skipped
 count. Large result sets are split across multiple Telegram messages without dropping entries.

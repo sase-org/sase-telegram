@@ -8,6 +8,7 @@ from sase_telegram.agent_format import _pack_html_blocks
 from sase_telegram.callback_data import encode, generate_key
 from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from sase_telegram.formatting import display_cl_names_in_text
+from sase_telegram.group import copied_prompt_tag
 from sase_telegram.show_entities import (
     InvalidShowReference,
     ShowNotFound,
@@ -130,12 +131,14 @@ def _build_show_keyboard(
 
 def _show_button(spec: ShowButtonSpec) -> InlineKeyboardButton | None:
     if spec.action == "copy":
-        if len(spec.ref) > _COPY_TEXT_MAX:
+        # The only texts /show copies are prompts that fork a clan or session.
+        prompt = f"{copied_prompt_tag()}{spec.ref}"
+        if len(prompt) > _COPY_TEXT_MAX:
             log.warning("Skipping overlong /show copy-text button: %s", spec.label)
             return None
         return InlineKeyboardButton(
             spec.label,
-            copy_text=CopyTextButton(text=spec.ref),
+            copy_text=CopyTextButton(text=prompt),
         )
 
     selection_key = generate_key()

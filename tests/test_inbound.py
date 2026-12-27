@@ -2766,17 +2766,16 @@ class TestAwaitingFeedbackState:
         assert remaining is not None
         assert remaining["prefix"] == "efgh5678"
 
-    def test_clear_by_prefix_finds_matching_entry(self) -> None:
+    def test_clear_by_prefix_drops_every_matching_entry(self) -> None:
         save_awaiting_feedback("42", "abcd1234", {"action_type": "gate"})
         save_awaiting_feedback("43", "efgh5678", {"action_type": "question"})
-        cleared = clear_awaiting_feedback_by_prefix("abcd1234")
-        assert cleared == "42"
-        assert load_awaiting_feedback("42") is None
-        assert load_awaiting_feedback("43") is not None
+        save_awaiting_feedback("44", "abcd1234", {"action_type": "gate"})
+        clear_awaiting_feedback_by_prefix("abcd1234")
+        assert list(load_all_awaiting_feedback()) == ["43"]
 
-    def test_clear_by_prefix_no_match_returns_none(self) -> None:
+    def test_clear_by_prefix_without_a_match_keeps_everything(self) -> None:
         save_awaiting_feedback("42", "abcd1234", {"action_type": "gate"})
-        assert clear_awaiting_feedback_by_prefix("zzzz9999") is None
+        clear_awaiting_feedback_by_prefix("zzzz9999")
         assert load_awaiting_feedback("42") is not None
 
     def test_load_without_key_returns_unique_entry(self) -> None:
@@ -2806,8 +2805,7 @@ class TestAwaitingFeedbackState:
         assert loaded is not None
         assert loaded["prefix"] == "legacy01"
         # Prefix-based clear still works against the normalized entry.
-        cleared = clear_awaiting_feedback_by_prefix("legacy01")
-        assert cleared is not None
+        clear_awaiting_feedback_by_prefix("legacy01")
         assert load_awaiting_feedback() is None
 
     def test_process_text_message_keyed_lookup(self, tmp_path: Path) -> None:
