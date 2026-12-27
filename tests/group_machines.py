@@ -85,9 +85,15 @@ def message_update(
     return _update({"message": message}, message_id)
 
 
-def tap_update(*, chat: int = GROUP, sender: int = OWNER) -> Update:
+def tap_update(
+    *,
+    chat: int = GROUP,
+    sender: int = OWNER,
+    message_id: int = 40,
+    data: str = "list:refresh:all",
+) -> Update:
     card = {
-        "message_id": 40,
+        "message_id": message_id,
         "from": _user(*BOTS["apollo"]),
         "chat": _chat(chat),
         "date": 1_766_799_000,
@@ -98,9 +104,9 @@ def tap_update(*, chat: int = GROUP, sender: int = OWNER) -> Update:
         "from": _user(sender),
         "message": card,
         "chat_instance": "1",
-        "data": "list:refresh:all",
+        "data": data,
     }
-    return _update({"callback_query": tap}, 40)
+    return _update({"callback_query": tap}, message_id)
 
 
 def photo_update(caption: str | None = None, *, name: str = "one", **kw: Any) -> Update:

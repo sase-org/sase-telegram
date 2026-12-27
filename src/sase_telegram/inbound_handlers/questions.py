@@ -10,6 +10,7 @@ from sase.user_question_actions import UserQuestionActionError
 from sase_telegram.formatting import (
     format_answered_question,
     format_questions_complete,
+    render_question_copy_keyboard,
     render_question_message,
 )
 from sase_telegram.inbound import (
@@ -176,10 +177,11 @@ def _handle_question_decision(
             card_message_id=decision.progress.active_message_id,
         )
         if asked and origin_message_id is not None:
+            question = question_flow.current_question(request, decision.progress)
             telegram_client.edit_message_reply_markup(
                 chat_id,
                 origin_message_id,
-                reply_markup=None,
+                reply_markup=render_question_copy_keyboard(question),
             )
         return
 

@@ -21,6 +21,7 @@ from sase.notification_gates.registry import (
     PRIVILEGED_GATE_ACTIONS,
     adapter_for_action,
 )
+from sase_telegram import question_flow
 from sase_telegram.executables import resolve_console_script
 
 
@@ -651,10 +652,7 @@ def _question_handled(action_data: dict[str, Any]) -> bool:
     response_dir = action_data.get("response_dir")
     if not isinstance(response_dir, str) or not response_dir:
         return False
-    root = Path(response_dir)
-    return (root / "question_response.json").exists() or not (
-        root / "question_request.json"
-    ).exists()
+    return question_flow.is_settled(response_dir)
 
 
 def find_externally_handled(

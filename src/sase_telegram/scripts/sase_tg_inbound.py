@@ -284,12 +284,11 @@ def _run_post_poll_cleanup() -> int:
     """Dismiss buttons for actions resolved outside Telegram; return count."""
     _flush_ready_media_groups()
 
-    # Clean up pending actions handled by the TUI (remove stale buttons).
-    # Legacy filesystem checks run first as the fallback for records that do
-    # not yet carry shared transport state.
+    # Bundle files also cover records without shared transport state.
     handled = find_externally_handled(pending_actions.list_all())
     handled_prefixes: set[str] = set()
     for prefix, message_id, chat_id in handled:
+        log.info("Dismissing Telegram keyboard for %s (bundle files)", prefix)
         _dismiss_resolved_button(prefix, message_id, chat_id)
         handled_prefixes.add(prefix)
 
@@ -301,6 +300,7 @@ def _run_post_poll_cleanup() -> int:
     for prefix, message_id, chat_id in _find_shared_handled_transports(live_prefixes):
         if prefix in handled_prefixes:
             continue
+        log.info("Dismissing Telegram keyboard for %s (shared store)", prefix)
         _dismiss_resolved_button(prefix, message_id, chat_id)
         handled_prefixes.add(prefix)
 

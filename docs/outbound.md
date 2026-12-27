@@ -199,7 +199,7 @@ and callback handling without another Telegram action allowlist.
 |---|---|---|
 | Plan Approval | Static Decisions sheet + ordered Properties card (decision bookkeeping hidden) + plan body + optional model/agent label | Decision rows + `✅ Tale · defaults` / `✅ Tale · N changes` (`✅ Epic · …` for epics) + `↺ Reset` + `↻ Refresh review` on stale + Reject + Feedback (reply to review) |
 | HITL Request | Request notes | Accept, Reject, Feedback |
-| User Question | Question text + options | One button per option + Custom |
+| User Question | Question text + options | One button per option, 💬 Custom, and 📋 copy buttons for declared values up to 256 characters |
 | Generic Gate (including Task Triage and Custom Gate) | Notes + long declared snippets + inline Markdown preview | One button per declared branch, plus a "with feedback" button for a branch whose selection declares `feedback: optional`, then copy buttons for declared snippets |
 | Workflow Complete | Summary, optional PR URL, prompt snippet + attachments | Fork (copy-text) |
 | Agent Launched | Provider/model, workspace number, prompt snippet | Fork, Wait, Kill, Retry |

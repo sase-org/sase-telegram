@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from sase_telegram import question_flow
 
 
@@ -148,9 +150,42 @@ def test_load_question_request(tmp_path: Path) -> None:
 
 def test_neutral_question_paths_project_payload_and_response(tmp_path: Path) -> None:
     request = _request()
+    (tmp_path / "question_request.json").write_text("{}")
+    (tmp_path / "question_response.json").write_text("{}")
     (tmp_path / "request.json").write_text(
         json.dumps({"kind": "question", "payload": request})
     )
 
     assert question_flow.load_question_request(tmp_path) == request
     assert question_flow.response_path(tmp_path) == tmp_path / "response.json"
+    assert not question_flow.is_settled(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("request_name", "response_name"),
+    [
+        ("request.json", "response.json"),
+        ("question_request.json", "question_response.json"),
+    ],
+)
+def test_question_settlement(
+    tmp_path: Path, request_name: str, response_name: str
+) -> None:
+    request = tmp_path / request_name
+    response = tmp_path / response_name
+    cancellation = tmp_path / "cancellation.json"
+    request.touch()
+    assert question_flow.request_path(tmp_path) == request
+    assert question_flow.response_path(tmp_path) == response
+    assert not question_flow.is_settled(tmp_path)
+
+    response.touch()
+    assert question_flow.is_settled(tmp_path)
+    response.unlink()
+
+    cancellation.touch()
+    assert question_flow.is_settled(tmp_path)
+    cancellation.unlink()
+
+    request.unlink()
+    assert question_flow.is_settled(tmp_path)

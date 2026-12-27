@@ -80,15 +80,20 @@ class CompleteQuestions:
 QuestionDecision = ToggleQuestion | AwaitCustom | AdvanceQuestion | CompleteQuestions
 
 
-def load_question_request(response_dir: str | Path) -> dict[str, Any]:
-    """Load a neutral question payload first, then the legacy request."""
+def request_path(response_dir: str | Path) -> Path:
+    """Prefer the neutral request, falling back to the legacy question file."""
     root = Path(response_dir)
     neutral_path = root / NEUTRAL_REQUEST_FILENAME
-    request_path = neutral_path if neutral_path.is_file() else root / REQUEST_FILENAME
-    data = json.loads(request_path.read_text(encoding="utf-8"))
+    return neutral_path if neutral_path.is_file() else root / REQUEST_FILENAME
+
+
+def load_question_request(response_dir: str | Path) -> dict[str, Any]:
+    """Load a neutral question payload first, then the legacy request."""
+    path = request_path(response_dir)
+    data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         return {}
-    if request_path == neutral_path:
+    if path.name == NEUTRAL_REQUEST_FILENAME:
         if data.get("kind") != "question" or not isinstance(data.get("payload"), dict):
             return {}
         return data["payload"]
@@ -101,14 +106,23 @@ def progress_path(response_dir: str | Path) -> Path:
 
 
 def response_path(response_dir: str | Path) -> Path:
-    """Return the final question response path for a response directory."""
-    root = Path(response_dir)
+    """Return the response path paired with the active request."""
+    request = request_path(response_dir)
     filename = (
         NEUTRAL_RESPONSE_FILENAME
-        if (root / NEUTRAL_REQUEST_FILENAME).is_file()
+        if request.name == NEUTRAL_REQUEST_FILENAME
         else RESPONSE_FILENAME
     )
-    return root / filename
+    return request.with_name(filename)
+
+
+def is_settled(response_dir: str | Path) -> bool:
+    """An answered, cancelled, or missing question no longer needs buttons."""
+    return (
+        response_path(response_dir).exists()
+        or (Path(response_dir) / "cancellation.json").exists()
+        or not request_path(response_dir).exists()
+    )
 
 
 def _questions(request: dict[str, Any]) -> list[dict[str, Any]]:

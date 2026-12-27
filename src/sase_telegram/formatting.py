@@ -1932,6 +1932,15 @@ def _copy_button_rows(items: Sequence[Any]) -> list[list[InlineKeyboardButton]]:
     return rows
 
 
+def render_question_copy_keyboard(
+    question: dict[str, Any],
+) -> InlineKeyboardMarkup | None:
+    """Keep eligible copy buttons available while the user types an answer."""
+    display = _display_question_copy(question)
+    rows = _copy_button_rows(display.items) if display is not None else []
+    return InlineKeyboardMarkup(rows) if rows else None
+
+
 def _copy_item_block(item: Any) -> str:
     """Return one item as a complete code block under its label."""
     label = item.label if isinstance(item.label, str) and item.label else ""
