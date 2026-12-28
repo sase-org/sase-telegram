@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.40](https://github.com/sase-org/sase-telegram/compare/v0.4.39...v0.4.40) (2026-12-28)
+
+
+### Documentation
+
+* **telegram:** say that telegram.group replaces the chat variables ([eba00cf](https://github.com/sase-org/sase-telegram/commit/eba00cfbd458ebbfa67959ae122c14e5da27e194))
+
 ## [0.4.39](https://github.com/sase-org/sase-telegram/compare/v0.4.38...v0.4.39) (2026-12-27)
 
 
