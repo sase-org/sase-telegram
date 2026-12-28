@@ -133,7 +133,8 @@ A failed lookup is remembered for 60 seconds in `~/.sase/telegram/bot_token_unav
 `pass`/gpg setup is not rerun on every five-second outbound tick. The env var and token file are still checked on
 every call; a token that starts resolving through `pass` is picked up once the 60-second window expires.
 
-The chat target and bot username are required separately:
+The chat target and bot username are required separately, unless `telegram.group` lists the machine (see
+[Shared Group](#shared-group)):
 
 | Source                       | Description                 |
 | ---------------------------- | --------------------------- |

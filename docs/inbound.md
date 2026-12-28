@@ -67,10 +67,11 @@ the service host retries with capped backoff until the credential resolves inste
 ending the episode as a clean exit. In a shared group (`telegram.group`), the receiver
 also asks `getMe` whose token it has before it polls. It exits `78` without polling when
 the section is broken or the token belongs to another machine's bot, and it keeps
-retrying when Telegram doesn't answer. The
-receiver does not inherit AXE routine `env:` under the service host: set both
+retrying when Telegram doesn't answer. A machine that the group lists takes its chat and
+bot from there and needs no `env:`. For a private chat, set both
 `SASE_TELEGRAM_BOT_USERNAME` and `SASE_TELEGRAM_BOT_CHAT_ID` under
-`service.procs.telegram_receiver.env`.
+`service.procs.telegram_receiver.env`, because the receiver does not inherit AXE routine
+`env:` under the service host.
 
 The process is long-lived but generation-aware, so an in-place SASE, `sase-telegram`, or
 `sase_core_rs` update does not leave a mixed old/new interpreter consuming Telegram
