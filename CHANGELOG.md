@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.42](https://github.com/sase-org/sase-telegram/compare/v0.4.41...v0.4.42) (2026-12-30)
+
+
+### Features
+
+* **formatting:** show model@effort in message titles ([0a36d9b](https://github.com/sase-org/sase-telegram/commit/0a36d9b7484f13f10ba513805969bcd6e352b642))
+
 ## [0.4.41](https://github.com/sase-org/sase-telegram/compare/v0.4.40...v0.4.41) (2026-12-30)
 
 
