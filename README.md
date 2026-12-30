@@ -66,11 +66,11 @@ for existing SASE configurations.
 
 | Type               | Telegram Behavior                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------- |
-| Plan / Epic Approval | Shows an ordered frontmatter Properties card and plan body with approval controls; epic reviews include glanceable phase counts and validated size totals when available |
+| Plan / Epic Approval | Shows the planner's model and effort, an ordered frontmatter Properties card and plan body with approval controls; epic reviews include glanceable phase counts and validated size totals when available |
 | HITL Request       | Shows request notes with Accept / Reject / Feedback buttons                                 |
 | User Question      | Shows question with dynamic option buttons + Custom input                                   |
-| Workflow Complete   | Sends a summary message with diff/chat/media attachments and a Fork copy button           |
-| Agent Launched      | Shows provider/model label, workspace number, prompt snippet, and Fork / Wait / Kill / Retry buttons |
+| Workflow Complete   | Sends a summary titled `✅ opus@high Complete` (or `❌ opus@high Failed`) with diff/chat/media attachments and a Fork copy button |
+| Agent Launched      | Shows the model and effort (`🚀 opus@high Launched`), workspace number, prompt snippet, and Fork / Wait / Kill / Retry buttons |
 | Agent Killed        | Confirms termination with a Redo copy button to re-launch with the same prompt              |
 | Error Digest       | Sends error summary with digest file attachments                                            |
 | Image Generated    | Sends model name and generated image inline                                                 |

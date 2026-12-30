@@ -37,6 +37,7 @@ from sase_telegram.gate_flow import (
 )
 from sase_telegram.gate_inputs import GateInputStep, encode_input_token
 from sase_telegram.group import copied_prompt_tag
+from sase_telegram.model_label import format_model_label
 from sase_telegram.question_flow import (
     CUSTOM_SELECTED_LABEL,
     is_multi_select,
@@ -1659,6 +1660,14 @@ def _format_preview_message(header: str, preview_content: str) -> str:
     return text if len(text) <= MAX_MESSAGE_LENGTH else header
 
 
+def _action_model_label(action_data: dict[str, str]) -> str | None:
+    return format_model_label(
+        action_data.get("model"),
+        action_data.get("reasoning_effort"),
+        action_data.get("llm_provider"),
+    )
+
+
 def _format_plan_approval(
     n: Notification,
 ) -> tuple[str, InlineKeyboardMarkup | None, list[str]]:
@@ -1675,8 +1684,6 @@ def _format_plan_approval(
             attachments.append(plan_file)
         plan_content, frontmatter, plan_body = _read_plan_document(plan_file)
 
-    from sase.llm_provider.registry import format_provider_model_label
-
     agent_name = n.action_data.get("agent_name")
     if isinstance(agent_name, str) and agent_name:
         escaped_name = escape_markdown_v2(display_cl_name(agent_name))
@@ -1684,17 +1691,12 @@ def _format_plan_approval(
     else:
         name_line = ""
 
-    raw_provider = n.action_data.get("llm_provider")
-    raw_model = n.action_data.get("model")
     phase_summary = _epic_phase_summary(n.action, frontmatter)
     phase_size_summary = _epic_phase_size_summary(n.action, plan_content)
-    if raw_provider or raw_model:
-        label = escape_markdown_v2(format_provider_model_label(raw_provider, raw_model))
-        review_kind = "Epic" if n.action == "EpicApproval" else "Plan"
-        plan_title = f"📋 *{label} {review_kind} Review{phase_summary}*"
-    else:
-        review_kind = "Epic" if n.action == "EpicApproval" else "Plan"
-        plan_title = f"📋 *{review_kind} Review{phase_summary}*"
+    label = _action_model_label(n.action_data)
+    label_part = f"{escape_markdown_v2(label)} " if label else ""
+    review_kind = "Epic" if n.action == "EpicApproval" else "Plan"
+    plan_title = f"📋 *{label_part}{review_kind} Review{phase_summary}*"
     header_text = f"{plan_title}{name_line}"
     if phase_size_summary:
         header_text += f"\n{phase_size_summary}"
@@ -2263,32 +2265,26 @@ def _format_workflow_complete(
     has_research: bool = False,
     has_non_research_diff: bool | None = None,
 ) -> tuple[str, InlineKeyboardMarkup | None, list[str]]:
-    from sase.llm_provider.registry import format_provider_model_label
-
     action_data, notes = _resolved_completion_values(n)
     notes_text = _format_notes_text(notes)
     agent_name = action_data.get("agent_name")
     has_diff = any(Path(f).suffix.lower() == ".diff" for f in n.files)
     if has_non_research_diff is not None:
         has_diff = has_non_research_diff
-    icon_parts = ["✅"]
+    failed = n.action == "ViewErrorReport" or action_data.get("outcome") == "failed"
+    icon_parts = ["❌" if failed else "✅"]
     if has_diff:
         icon_parts.append("✏️")
     if has_research:
         icon_parts.append("📚")
     icon = "".join(icon_parts)
-    label = escape_markdown_v2(
-        format_provider_model_label(
-            action_data.get("llm_provider"),
-            action_data.get("model"),
-        )
-    )
+    label = escape_markdown_v2(_action_model_label(action_data) or "Agent")
     if isinstance(agent_name, str) and agent_name:
         escaped_name = escape_markdown_v2(display_cl_name(agent_name))
         name_line = f"  _@{escaped_name}_"
     else:
         name_line = ""
-    header = f"{icon} *{label} Complete*{name_line}"
+    header = f"{icon} *{label} {'Failed' if failed else 'Complete'}*{name_line}"
     bead_display = action_data.get("bead_display")
     if isinstance(bead_display, str) and bead_display:
         header += (

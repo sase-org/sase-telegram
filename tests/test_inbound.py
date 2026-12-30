@@ -2021,15 +2021,11 @@ class TestLaunchAgent:
                 return_value=[mock_result],
             ),
             patch(
-                "sase.llm_provider.registry.get_default_provider_name",
+                "sase.llm_provider.launch_selection.resolve_launch_selection",
                 side_effect=RuntimeError(
                     "No LLM provider is available. Install a provider plugin "
                     "or set llm_provider.provider explicitly."
                 ),
-            ),
-            patch(
-                "sase.llm_provider.registry.get_provider",
-                side_effect=AssertionError("default provider fallback should stop"),
             ),
         ):
             _launch_agent("List all open beads")
@@ -2060,24 +2056,19 @@ class TestLaunchAgent:
                 return_value=[mock_result],
             ),
             patch(
-                "sase.llm_provider.registry.resolve_model_provider",
-                return_value=(None, "opus"),
-            ) as mock_resolve,
-            patch(
-                "sase.llm_provider.registry.get_default_provider_name",
+                "sase.llm_provider.launch_selection.resolve_launch_selection",
                 side_effect=RuntimeError(
                     "No LLM provider is available. Install a provider plugin "
                     "or set llm_provider.provider explicitly."
                 ),
             ),
         ):
-            _launch_agent("%model:opus List all open beads")
+            _launch_agent("%model:claude/opus@high List all open beads")
 
-        mock_resolve.assert_called_once_with("opus")
         mock_tg.send_message.assert_called_once()
         call_args = mock_tg.send_message.call_args
         assert call_args[0][0] == "12345"
-        assert "opus Launched" in call_args[0][1]
+        assert "🚀 *opus@high Launched*" in call_args[0][1]
         assert "List all open beads" in call_args[0][1]
 
     @patch("inbound_namespace.INBOUND.pending_actions")
@@ -2294,7 +2285,7 @@ class TestLaunchAgent:
         mock_creds.get_chat_id.return_value = "12345"
         result = _launch_result(artifacts_dir=str(tmp_path))
         (tmp_path / "agent_meta.json").write_text(
-            json.dumps({"name": "c"}), encoding="utf-8"
+            json.dumps({"name": "c", "model": "opus"}), encoding="utf-8"
         )
 
         with (
@@ -2350,7 +2341,7 @@ class TestLaunchAgent:
         )
         artifacts_dir.mkdir(parents=True)
         (artifacts_dir / "agent_meta.json").write_text(
-            json.dumps({"name": "c"}), encoding="utf-8"
+            json.dumps({"name": "c", "model": "opus"}), encoding="utf-8"
         )
         result = _launch_result(
             project_name="proj",
@@ -3852,7 +3843,7 @@ class TestHandleListCommand:
         assert kwargs["parse_mode"] == "HTML"
         assert text.startswith("🤖 <b>Agents</b> · 1 active")
         assert "<b>▶ Running (1)</b>" in text
-        assert "🎭 <b>&lt;alpha&gt;</b> · opus&lt;4&gt; @ high · ▶ 5m ⚡" in text
+        assert "🎭 <b>&lt;alpha&gt;</b> · opus&lt;4&gt;@high · ▶ 5m ⚡" in text
         assert "sase&amp;core · ws#1 · PID 1234 · GitHub" in text
         assert "<i>writing &lt;tests&gt;</i>" in text
         assert "<blockquote>do &lt;thing&gt; now</blockquote>" in text
@@ -4028,7 +4019,7 @@ class TestHandleListCommand:
         text = mock_tg.send_message.call_args.args[1]
         assert "🎭 <b>alpha</b> — details" in text
         assert "<pre>" in text
-        assert "Model      opus @ high" in text
+        assert "Model      opus@high" in text
         assert "VCS        GitHub" in text
         assert "Activity   writing tests" in text
         assert "<blockquote expandable>Full prompt</blockquote>" in text

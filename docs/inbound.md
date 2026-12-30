@@ -262,7 +262,7 @@ Text messages are dispatched in priority order:
 
 1. **Two-step completion** — If `awaiting_feedback.json` has an active flow, the text completes it (see above). When several prompts await replies, unreplied text asks the user to reply to the appropriate message and never launches an agent; single-waiter plain-text compatibility, reply-ID isolation, explicit slash commands, and stale-flow cleanup are preserved
 2. **Slash commands** — Messages starting with `/` are agent management commands (registered with `set_my_commands` so they appear in the chat input UI):
-   - `/list` — Lists running agents with provider/model, status, context, activity, prompt snippet, and overview buttons
+   - `/list` — Lists running agents with model and effort (`opus@high`), status, context, activity, prompt snippet, and overview buttons
    - `/list all` — Includes recently finished and failed agents
    - `/list <name>` — Shows a detail view for one agent with Fork/Wait/Kill/Retry buttons
    - `/list <project>` — Filters the overview to one project (agent names win when a name and project match)

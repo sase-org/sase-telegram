@@ -197,15 +197,21 @@ and callback handling without another Telegram action allowlist.
 
 | Type | Body Content | Buttons |
 |---|---|---|
-| Plan Approval | Static Decisions sheet + ordered Properties card (decision bookkeeping hidden) + plan body + optional model/agent label | Decision rows + `✅ Tale · defaults` / `✅ Tale · N changes` (`✅ Epic · …` for epics) + `↺ Reset` + `↻ Refresh review` on stale + Reject + Feedback (reply to review) |
+| Plan Approval | Static Decisions sheet + ordered Properties card (decision bookkeeping hidden) + plan body + optional `opus@xhigh` model label and agent name | Decision rows + `✅ Tale · defaults` / `✅ Tale · N changes` (`✅ Epic · …` for epics) + `↺ Reset` + `↻ Refresh review` on stale + Reject + Feedback (reply to review) |
 | HITL Request | Request notes | Accept, Reject, Feedback |
 | User Question | Question text + options | One button per option, 💬 Custom, and 📋 copy buttons for declared values up to 256 characters |
 | Generic Gate (including Task Triage and Custom Gate) | Notes + long declared snippets + inline Markdown preview | One button per declared branch, plus a "with feedback" button for a branch whose selection declares `feedback: optional`, then copy buttons for declared snippets |
-| Workflow Complete | Summary, optional PR URL, prompt snippet + attachments | Fork (copy-text) |
-| Agent Launched | Provider/model, workspace number, prompt snippet | Fork, Wait, Kill, Retry |
+| Workflow Complete | `✅ opus@high Complete` or `❌ opus@high Failed` title, summary, optional PR URL, prompt snippet + attachments | Fork (copy-text) |
+| Agent Launched | `🚀 opus@high Launched` title, workspace number, prompt snippet | Fork, Wait, Kill, Retry |
 | Agent Killed | Termination confirmation | Redo |
 | Error Digest | Error summary | — |
 | Image Generated | Model name | Sends image inline |
+
+Titles name the model and effort the agent's run recorded, without the provider. The effort is left out when none was
+recorded or when the model's name already ends with it (`gemini-4-neon-xhigh`). With no recorded model, finished and
+launched titles say `Agent` and review titles say only `Plan Review` or `Epic Review`. A launch title waits up to eight
+seconds, shared by all agents of one launch, for the run to record its model. If a model pool or a usage-paced size is
+still undecided by then, the title says `Agent` rather than guess.
 
 Plan reviews approve as displayed: the primary button takes exactly the values shown (`✅ Tale · defaults` or `✅ Tale · N changes`, `✅ Epic · …` for epics). Editing a decision never submits; `↺ Reset` restores effective defaults. A tap on a stale card answers `This plan changed since this card was shown.` with `↻ Refresh review`, which reloads prose and the sheet, keeps still-valid drafts, and requires another tap to approve.
 

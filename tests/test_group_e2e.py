@@ -146,7 +146,9 @@ class LiveMachine(Machine):
             "_PROJECT_CONTEXT_PATH": self.home / "projects.json",
             "_GATE_KEYBOARD_CLEANUP_DIR": self.home / "cleanup",
             "IMAGES_DIR": self.home / "images",
-            "time": SimpleNamespace(time=lambda: self._clock[0]),
+            "time": SimpleNamespace(
+                time=lambda: self._clock[0], monotonic=lambda: self._clock[0]
+            ),
         }
 
     def run(self, action: Callable[[], Any]) -> Any:

@@ -16,6 +16,7 @@ from sase_telegram.formatting import (
     display_cl_names_in_text,
     display_project_name,
 )
+from sase_telegram.model_label import format_model_label
 from sase_telegram.show_entities import _entry_agent_session_attr
 
 HTML_CHUNK_LIMIT = 3900
@@ -36,12 +37,12 @@ def entry_display_name(entry: Any) -> str:
 
 
 def entry_model_label(entry: Any) -> str:
-    model = getattr(entry, "model", None)
-    model_label = model if isinstance(model, str) and model else "?"
-    effort = getattr(entry, "reasoning_effort", None)
-    if isinstance(effort, str) and effort:
-        return f"{model_label} @ {effort}"
-    return model_label
+    label = format_model_label(
+        getattr(entry, "model", None),
+        getattr(entry, "reasoning_effort", None),
+        getattr(entry, "provider", None),
+    )
+    return label or "?"
 
 
 def format_compact_duration(seconds: float | int) -> str:

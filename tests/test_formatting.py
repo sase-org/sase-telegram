@@ -329,7 +329,7 @@ class TestFormatPlanApproval:
         text, _, _ = format_notification(notification)
 
         assert text.splitlines()[:3] == [
-            "📋 *CLAUDE\\(opus\\) Epic Review · 4 phases*  _@test\\_agent_",
+            "📋 *opus Epic Review · 4 phases*  _@test\\_agent_",
             "Phase sizes: 2 small · 1 medium · 1 large",
             "*Runtime:* 4m32s",
         ]
@@ -990,7 +990,7 @@ Details.
         text, _, _ = format_notification(n)
 
         assert text.startswith(
-            "📋 *CLAUDE\\(opus\\) Plan Review*  _@test\\_agent_\n*Runtime:* 4m32s\n\n"
+            "📋 *opus Plan Review*  _@test\\_agent_\n*Runtime:* 4m32s\n\n"
         )
         assert text.index("*Runtime:* 4m32s") < text.index("Plan ready")
         assert text.index("Plan ready") < text.index("*Short Plan*")
@@ -1553,7 +1553,7 @@ class TestFormatWorkflowComplete:
         ):
             text, keyboard, attachments = format_notification(n)
 
-        assert "CLAUDE\\(opus\\) Complete" in text
+        assert "✅ *opus Complete*" in text
         assert "*Bead:* sase\\-x\\.3 \\- Fix the thing" in text
         assert "*Runtime:* 4m32s" in text
         assert "📝 *Prompt:*\n\\#gh:sase Fix the bug" in text
@@ -1756,7 +1756,7 @@ class TestFormatWorkflowComplete:
         )
         text, _, _ = format_notification(n)
 
-        assert "CLAUDE\\(opus\\) Complete" in text
+        assert "✅ *opus Complete*" in text
         assert "_@c_" in text
 
     def test_diff_icon_when_diff_present(self):

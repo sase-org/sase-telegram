@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
 from sase_telegram import credentials, pending_actions, telegram_client
 from sase_telegram.callback_data import encode
 from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
@@ -18,10 +20,15 @@ from sase_telegram.formatting import (
 from sase_telegram.group import copied_prompt_tag
 from sase_telegram.inbound import normalize_launch_macro_at_refs
 from sase_telegram.inbound_handlers.common import _COPY_TEXT_MAX
+from sase_telegram.model_label import format_model_label
 
 import logging
 
 log = logging.getLogger(__name__)
+
+# One launch's messages share this wait for their agents' ``agent_meta.json``.
+_LAUNCH_META_BUDGET_SECONDS = 8.0
+_LAUNCH_META_POLL_SECONDS = 0.1
 
 
 def _get_agent_retry_prompt(name: str) -> str | None:
@@ -160,13 +167,21 @@ def _launch_agents_with_notifications(original_prompt: str) -> None:
     # actually launched. Agent names come from the spawned artifact metadata
     # so Telegram does not race the core name allocator.
     slot_prompts = _resolve_slot_prompts(prompt, len(results))
+    model_directives = _resolve_model_directives(
+        expanded, directives, len(results), repeat_count=repeat_count
+    )
+    deadline = time.monotonic() + _LAUNCH_META_BUDGET_SECONDS
 
-    for result, slot_prompt in zip(results, slot_prompts, strict=True):
+    for result, slot_prompt, slot_directives in zip(
+        results, slot_prompts, model_directives, strict=True
+    ):
         result_name = getattr(result, "agent_name", None)
         if isinstance(result_name, str) and result_name:
             resolved_agent_name: str | None = result_name
         else:
-            resolved_agent_name = _resolve_launch_result_agent_name(result)
+            resolved_agent_name = _resolve_launch_result_agent_name(
+                result, deadline=deadline
+            )
             if resolved_agent_name is None:
                 artifacts_dir = _launch_result_artifacts_dir(result)
                 meta_path = (
@@ -191,6 +206,7 @@ def _launch_agents_with_notifications(original_prompt: str) -> None:
             repeat_count=repeat_count,
             single_directives=directives if len(results) == 1 else None,
             resolved_agent_name=resolved_agent_name,
+            label=_launch_model_label(slot_directives, result, deadline=deadline),
         )
 
 
@@ -198,9 +214,8 @@ def _resolve_slot_prompts(prompt: str, expected_count: int) -> list[str]:
     """Return per-slot prompts that match the launched ``AgentLaunchResult`` order.
 
     Falls back to repeating *prompt* when fan-out planning yields a different
-    number of slots than were actually launched. This is only used to recover
-    per-slot model directives for notification labels; agent names are read
-    from launch artifacts.
+    number of slots than were actually launched. Agent names are read from
+    launch artifacts first; a slot's own name directive is the fallback.
     """
     from sase_telegram.macro_compat import plan_prompt_fanout_variants
 
@@ -213,32 +228,75 @@ def _resolve_slot_prompts(prompt: str, expected_count: int) -> list[str]:
     return [slot.prompt for slot in plan.slots]
 
 
-def _resolve_launch_result_agent_name(
-    result: Any,
+def _resolve_model_directives(
+    expanded_prompt: str,
+    directives: Any,
+    expected_count: int,
     *,
-    timeout: float = 8.0,
-    interval: float = 0.1,
-) -> str | None:
-    """Return the actual claimed agent name written to ``agent_meta.json``."""
+    repeat_count: int | None,
+) -> list[Any | None]:
+    """Return the directives that choose each launched agent's model.
+
+    A slot is ``None`` when its own prompt cannot be told apart from the
+    others', for example in a multi-segment prompt.
+    """
+    if expected_count == 1:
+        return [directives]
+
+    from sase_telegram.macro_compat import (
+        extract_prompt_directives,
+        plan_prompt_fanout_variants,
+    )
+
+    try:
+        plan = plan_prompt_fanout_variants(expanded_prompt)
+        if plan is not None and len(plan.slots) == expected_count:
+            return [extract_prompt_directives(slot.prompt)[1] for slot in plan.slots]
+    except Exception:
+        log.warning("Failed to read per-slot model directives", exc_info=True)
+        return [None] * expected_count
+    if plan is None and repeat_count == expected_count:
+        return [directives] * expected_count
+    return [None] * expected_count
+
+
+def _poll_launch_meta[T](
+    result: Any,
+    pick: Callable[[dict[str, Any]], T | None],
+    *,
+    deadline: float,
+) -> T | None:
+    """Return the first value *pick* takes from the agent's ``agent_meta.json``.
+
+    Reads once even after *deadline*, so a slow agent cannot hide the record
+    of a later one that is already written.
+    """
     artifacts_dir = _launch_result_artifacts_dir(result)
     if artifacts_dir is None:
         return None
 
     meta_path = artifacts_dir / "agent_meta.json"
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while True:
         try:
             data = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
-            time.sleep(interval)
-            continue
+        except (OSError, ValueError):
+            data = None
+        value = pick(data) if isinstance(data, dict) else None
+        if value is not None:
+            return value
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(_LAUNCH_META_POLL_SECONDS)
 
-        name = data.get("name") if isinstance(data, dict) else None
-        if isinstance(name, str) and name:
-            return name
-        time.sleep(interval)
 
-    return None
+def _resolve_launch_result_agent_name(result: Any, *, deadline: float) -> str | None:
+    """Return the actual claimed agent name written to ``agent_meta.json``."""
+
+    def pick(meta: dict[str, Any]) -> str | None:
+        name = meta.get("name")
+        return name if isinstance(name, str) and name else None
+
+    return _poll_launch_meta(result, pick, deadline=deadline)
 
 
 def _launch_result_artifacts_dir(result: Any) -> Path | None:
@@ -273,41 +331,100 @@ def _launch_result_artifacts_dir(result: Any) -> Path | None:
         return None
 
 
-def _launch_provider_model_label(directives: Any | None) -> str:
-    """Return the launch display label without requiring provider autodetection."""
-    from sase.llm_provider.registry import (
-        format_provider_model_label,
-        get_default_provider_name,
-        get_provider,
-        resolve_model_provider,
-    )
-
-    explicit_model = directives.model if directives is not None else None
-    if explicit_model:
-        try:
-            provider, model = resolve_model_provider(explicit_model)
-            if provider is None:
-                provider = get_default_provider_name()
-            return format_provider_model_label(provider, model)
-        except Exception:
-            log.warning(
-                "Falling back to explicit launch model label %r",
-                explicit_model,
-                exc_info=True,
-            )
-            return explicit_model
-
+def _launch_model_label(directives: Any | None, result: Any, *, deadline: float) -> str:
+    """Return the model this agent runs, or ``Agent`` when that is not certain."""
     try:
-        provider = get_default_provider_name()
-        model = get_provider().resolve_model_name()
-        return format_provider_model_label(provider, model)
+        return _known_launch_model_label(directives, result, deadline) or "Agent"
     except Exception:
-        log.warning(
-            "Falling back to generic launch label because no LLM provider "
-            "could be resolved",
-            exc_info=True,
-        )
+        log.warning("Failed to label the launched agent's model", exc_info=True)
         return "Agent"
+
+
+def _known_launch_model_label(
+    directives: Any | None, result: Any, deadline: float
+) -> str | None:
+    selection = _resolve_launch_selection(directives)
+    resolved_label = (
+        format_model_label(
+            selection.model, selection.reasoning_effort, selection.provider
+        )
+        if selection is not None
+        else None
+    )
+    if selection is not None and _names_concrete_model(directives, selection):
+        return resolved_label
+
+    # The runner can still change a provisional model when it starts.
+    provisional = False
+
+    def pick(meta: dict[str, Any]) -> str | None:
+        nonlocal provisional
+        reservation = meta.get("model_alias_reservation")
+        provisional = isinstance(reservation, dict) and bool(
+            reservation.get("provisional")
+        )
+        if provisional:
+            return None
+        return format_model_label(
+            meta.get("model"), meta.get("reasoning_effort"), meta.get("llm_provider")
+        )
+
+    recorded_label = _poll_launch_meta(result, pick, deadline=deadline)
+    if recorded_label is not None:
+        return recorded_label
+    if selection is None:
+        return _explicit_model_label(directives)
+    # A pool's cursor already points at the next agent's model by now, and a
+    # paced choice is only a preview.
+    if provisional or selection.cursor_alias or getattr(selection, "pacing", None):
+        return None
+    return resolved_label
+
+
+def _resolve_launch_selection(directives: Any | None) -> Any | None:
+    """Resolve *directives* the way the runner does, without consuming a pool turn."""
+    if directives is None:
+        return None
+    try:
+        from sase.llm_provider.launch_selection import resolve_launch_selection
+
+        return resolve_launch_selection(
+            directives, directives.model_alias_overrides, consume=False
+        )
+    except Exception:
+        log.warning("Failed to resolve the launch model", exc_info=True)
+        return None
+
+
+def _names_concrete_model(directives: Any, selection: Any) -> bool:
+    """Return whether the prompt itself names the model, not an alias."""
+    # sase 0.17.0 does not report this on the selection.
+    concrete = getattr(selection, "explicit_concrete_model_directive", None)
+    if concrete is not None:
+        return bool(concrete)
+    return bool(_concrete_directive_model(directives) and not selection.alias_trail)
+
+
+def _concrete_directive_model(directives: Any | None) -> str | None:
+    if directives is None or getattr(directives, "model_alias", None) is not None:
+        return None
+    model = directives.model
+    return model if isinstance(model, str) and model else None
+
+
+def _explicit_model_label(directives: Any | None) -> str | None:
+    """Label the model the prompt names when it could not be resolved."""
+    model = _concrete_directive_model(directives)
+    if directives is None or model is None:
+        return None
+    provider: str | None = None
+    try:
+        from sase.llm_provider.registry import resolve_model_provider
+
+        provider, model = resolve_model_provider(model)
+    except Exception:
+        log.warning("Using the launch model %r as written", model, exc_info=True)
+    return format_model_label(model, directives.reasoning_effort, provider)
 
 
 def _agent_vcs_prefix(prompt: str | None, agent_name: str) -> str:
@@ -394,6 +511,7 @@ def _send_launch_notification(
     repeat_count: int | None,
     single_directives: Any | None,
     resolved_agent_name: str | None,
+    label: str,
 ) -> None:
     """Send one Telegram launch notification for a spawned agent."""
     from sase_telegram.macro_compat import extract_prompt_directives
@@ -411,8 +529,6 @@ def _send_launch_notification(
             directives = None
         directive_name = directives.name if directives is not None else None
         agent_name = resolved_agent_name or directive_name
-
-    label = _launch_provider_model_label(directives)
 
     display = slot_prompt[:200] + ("..." if len(slot_prompt) > 200 else "")
     display = display_cl_names_in_text(display)
