@@ -316,6 +316,7 @@ class TestRoute:
     @pytest.mark.parametrize(
         ("text", "rest"),
         [
+            ("@all /capacity", "/capacity"),
             ("@all /list", "/list"),
             ("@ALL: /usage claude", "/usage claude"),
             ("@all /LIST all", "/LIST all"),

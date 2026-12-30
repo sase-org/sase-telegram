@@ -23,7 +23,7 @@ Every bot sees every message. The machines apply the same rules in order, and on
 | 1 | Tap a button | The machine whose bot sent it |
 | 2 | Reply to a bot's message | That bot's machine, even if the reply starts with another tag |
 | 3 | Start with `@apollo`, or with the bot's username | That machine. The tag is removed first |
-| 4 | Send `@all /list` or `@all /usage` | Every machine answers for itself |
+| 4 | Send `@all /capacity`, `@all /list` or `@all /usage` | Every machine answers for itself |
 | 5 | Start with an unknown name, such as `@apolo` | The default machine lists the names and runs nothing |
 | 6 | Anything else | The default machine |
 

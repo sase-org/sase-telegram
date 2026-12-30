@@ -8,7 +8,7 @@ rules to it and exactly one of them acts (all of them for ``@all``):
    guarantees this, so :func:`route` handles messages only.
 2. A reply to a bot's message belongs to that bot's machine.
 3. A message that starts with ``@<machine>`` belongs to that machine.
-4. ``@all /list`` and ``@all /usage`` belong to every machine.
+4. ``@all /capacity``, ``@all /list`` and ``@all /usage`` belong to every machine.
 5. An unknown bare name is answered by the default machine, which runs nothing.
 6. Everything else belongs to the default machine.
 
@@ -35,7 +35,7 @@ from sase_telegram.credentials import TelegramCredentialError
 ALL_TAG = "all"
 
 #: The only commands ``@all`` accepts. Each machine answers for itself.
-ALL_COMMANDS = frozenset({"/list", "/usage"})
+ALL_COMMANDS = frozenset({"/capacity", "/list", "/usage"})
 
 _GROUP_FIELDS = frozenset({"chat_id", "owner_id", "default", "machines"})
 _MACHINE_FIELDS = frozenset({"bot", "machine_name", "host"})

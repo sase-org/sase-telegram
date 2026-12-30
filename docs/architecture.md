@@ -78,7 +78,7 @@ pdf_convert.py
    error). An update fetched across a runtime refresh is not saved, so the fresh
    interpreter fetches it again rather than acknowledging it as processed. In a shared group, `group.route()` first
    decides whether this machine acts (see [inbound](inbound.md#shared-group)):
-   - **Callback query** → decodes button press, handles notification responses or agent/bead/usage callbacks
+   - **Callback query** → decodes button presses and handles notification responses or agent, bead, usage and capacity callbacks
    - **Text message** → completes a matching two-step feedback flow, dispatches a slash command, or launches an agent
    - **Photo/image document** → downloads file, builds agent prompt with image path
 

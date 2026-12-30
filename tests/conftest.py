@@ -228,6 +228,33 @@ def join_group(
 
 
 @pytest.fixture
+def capacity_scan(monkeypatch: pytest.MonkeyPatch):
+    """Stub the scan but exercise the real report, view and gauge."""
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from sase.config.runner_limit_override import EffectiveRunnerLimitSnapshot
+    from sase.core.runner_slots import machine_capacity_report_from_records
+    from sase_telegram.inbound_handlers import capacity_command
+
+    t = 1_766_800_000.0
+    report = machine_capacity_report_from_records(
+        [],
+        lambda _: False,
+        now=t,
+        token="test",
+        scanned_at=t,
+        scan_current=True,
+        limit=EffectiveRunnerLimitSnapshot(
+            configured_limit=8, temporary_override=None, captured_at=t
+        ),
+    )
+    scan = Mock(return_value=replace(report, machine="local-runner"))
+    monkeypatch.setattr(capacity_command, "machine_capacity_report", scan)
+    return scan
+
+
+@pytest.fixture
 def clock() -> list[float]:
     """The time on the machines of the group; add to it to let time pass."""
     return [100.0]

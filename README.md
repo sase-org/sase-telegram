@@ -239,7 +239,7 @@ keyboard callbacks (approve/run/reject/select/epic, agent controls, and bead pic
 (Feedback/Custom button followed by a reply or single active text response), and writes response files for sase to pick
 up. Text messages that don't complete a feedback flow are dispatched as follows:
 
-- **Built-in slash commands** (`/list [all|<name>|<project>]`, `/show [<agent|clan|session|@tribe>]`, `/kill [<name>]`, `/fork`, `/changes [project]`, `/macros`, `/bead [<id>]`, `/usage [provider]`, `/update`) — agent and kinship status, management, Patch workflow tag lookup, macros catalog export, bead inspection, usage windows, and SASE updates
+- **Built-in slash commands** (`/list [all|<name>|<project>]`, `/show [<agent|clan|session|@tribe>]`, `/kill [<name>]`, `/fork`, `/changes [project]`, `/macros`, `/bead [<id>]`, `/usage [provider]`, `/capacity`, `/update`) — agent and kinship status, management, Patch workflow tag lookup, macros catalog export, bead inspection, usage windows, runner capacity, and SASE updates
 - **Configured slash commands** — execute the matching `telegram.commands` entry and deliver its Markdown stdout as a message or PDF
 - **Other slash commands** (`/start`, unknown commands, etc.) — silently ignored
 - **Everything else** — launches a new sase agent with the message as the prompt
@@ -289,6 +289,10 @@ the worker's update summary or the fallback failure exit code and includes the w
 `/usage [provider]` shows every usage window for the configured LLM providers as capacity-left bars with attention
 dots, reset times, and a health headline. The message carries a 🔄 Refresh button that starts a real provider refresh
 and updates the same message in place when the refresh completes.
+
+`/capacity` shows how many runner units are free, which agents use them, and why others are queued. Tap 🔄 Refresh
+to rescan the machine and update the card. In a shared group, send `@apollo /capacity` to check Apollo or
+`@all /capacity` to compare machines. See [Capacity](docs/inbound.md#capacity) for how to read the card.
 
 Slash command registration is cached in `~/.sase/telegram/commands_registered_ts`, but the cache includes a fingerprint
 of the command list so renamed commands are registered immediately after deployment.
@@ -344,6 +348,7 @@ src/sase_telegram/
 ├── degraded.py              # Persisted credential/network outage states, one notice per transition
 ├── agent_format.py          # Shared pure HTML formatting for agent list/detail views
 ├── usage_format.py          # Pure HTML rendering for /usage windows
+├── capacity_format.py       # Single HTML card for runner capacity
 ├── show_entities.py         # /show reference resolution and kinship index models
 ├── show_format.py           # Pure agent/clan/session/tribe HTML renderers
 ├── formatting.py            # Notification → Telegram MarkdownV2 formatting + inline keyboards
@@ -368,6 +373,7 @@ src/sase_telegram/
 │   ├── gate_input_steps.py  # Multi-step gate input collection
 │   ├── agent_show.py        # /show rendering and callbacks
 │   ├── usage_command.py     # /usage rendering, refresh, and tick delivery
+│   ├── capacity_command.py  # /capacity snapshots and in-place refresh
 │   ├── gate_callbacks.py    # Gate button entry point and option selection
 │   ├── commands.py          # Slash-command router and command registration
 │   ├── text_messages.py     # Text-message router and stale feedback cleanup

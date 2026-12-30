@@ -109,9 +109,10 @@ def _explain_nothing_ran(
             f"so nothing ran. The names are {names}."
         )
     elif routed.verdict is Verdict.REFUSED_ALL:
-        accepted = " and ".join(
+        *first, last = [
             f"<code>@{ALL_TAG} {command}</code>" for command in sorted(ALL_COMMANDS)
-        )
+        ]
+        accepted = f"{', '.join(first)} and {last}"
         text = f"Nothing ran. Only {accepted} go to every machine."
     elif routed.tag is not None and not routed.text.strip() and not facts.has_media:
         text = (

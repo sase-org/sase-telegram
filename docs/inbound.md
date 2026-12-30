@@ -146,7 +146,7 @@ from `owner_id` count. Each machine runs the same rules on a message before any 
 | ------- | -------- |
 | A reply to a bot's message | That bot's machine |
 | Starts with `@<machine>` or the bot's username, or is a command such as `/list@<bot>` | That machine, without the tag |
-| `@all /list` or `@all /usage` | Every machine |
+| `@all /capacity`, `@all /list` or `@all /usage` | Every machine |
 | Starts with an unknown name, or `@all` with anything else | The default machine says so and runs nothing |
 | Anything else | The default machine |
 
@@ -194,7 +194,7 @@ format is:
 {action_type}:{notif_id_prefix}:{choice}
 ```
 
-- **action_type**: `gate`, `question`, `kill`, `retry`, `bead`, `list`, `show`, `usage`, `late`
+- **action_type**: `gate`, `question`, `kill`, `retry`, `bead`, `list`, `show`, `usage`, `capacity`, `late`
 - **notif_id_prefix**: First N characters of the notification ID (enough to match uniquely)
 - **choice**: For gates, a compact branch/group token derived from the normalized envelope; for questions and agent
   controls, the selected option or command token.
@@ -276,6 +276,7 @@ Text messages are dispatched in priority order:
    - `/macros` — Builds the macros catalog PDF and reports its path (`/xprompts` stays an unlisted alias)
    - `/bead [<id>]` — Shows active beads as picker buttons, or renders `sase bead show <id>` output in chat
    - `/usage [provider]` — Shows every usage window for configured providers with capacity bars and resets
+   - `/capacity` — Shows free runner units, current claims and the queue
    - `/update` — Starts the detached SASE update worker and replies with its log path
 3. **Configured slash commands** — A command in `telegram.commands` runs its executable and returns Markdown as a message or PDF
 4. **Other slash commands** — Unknown commands (e.g. `/start`) are silently ignored
@@ -384,6 +385,24 @@ or more than 10-minutes-past-deadline records are deleted with a log warning. Th
 Command registration is cached in `~/.sase/telegram/commands_registered_ts`; the cache includes a command-list
 fingerprint so deploys with command changes re-register immediately instead of waiting for the hourly refresh. In a
 shared group (`telegram.group`), only the default machine registers commands; the others clear their own menu once.
+
+## Capacity
+
+Send `/capacity` to check this machine in a private chat or the default machine in a shared group. Put the tag
+first to check a specific machine (`@apollo /capacity`) or compare them all (`@all /capacity`). Each bot answers
+for its own machine when it receives the message.
+
+Filled cells show runner units **in use**. The bars in `/usage` show provider allowance **remaining**. A default
+agent uses one unit. Heavier agents use more, and several agents can share one claim. The card counts the claim
+once and shows how many riders share it. Agents with zero weight use no units.
+
+Expand the queue to see why each agent is waiting. A budget can be lower than the machine limit. For example,
+if 6 of 8 units are in use, an agent with a budget of 6 still has to wait for a unit to free up. Long lists
+show how many rows were omitted. Use `/list` to manage agents.
+
+Each request forces a fresh scan, just like `sase agent load -r`. The time at the bottom tells you when the
+machine checked its load. Tap **🔄 Refresh** to rescan that machine and update the card in place. If the scan
+fails, the old card stays visible. If Telegram refuses the edit, the bot sends the new card in the same chat.
 
 ## Agent Kinship Views
 

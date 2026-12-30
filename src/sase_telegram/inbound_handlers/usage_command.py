@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ from sase_telegram.inbound_handlers.common import (
     _atomic_write_json,
     _callback_chat_id,
     _callback_origin_message_id,
+    _display_timezone,
     _load_json_file,
     _message_chat_id,
     _send_html_chunks,
@@ -93,15 +93,6 @@ def _usage_facade() -> Any:
     return facade
 
 
-def _usage_timezone() -> Any:
-    try:
-        from sase.core.time import get_timezone
-
-        return get_timezone()
-    except Exception:
-        return UTC
-
-
 def _build_usage_keyboard(scope: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
@@ -153,7 +144,7 @@ def _render_report_chunks(
     status_line: str | None = None,
 ) -> tuple[list[str], Any]:
     report = facade.usage_windows_report(_scope_providers(scope), now=now)
-    tzinfo = _usage_timezone()
+    tzinfo = _display_timezone()
     if not getattr(report, "collection_enabled", True):
         text = (
             "📊 Usage tracking is off.\n"

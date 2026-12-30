@@ -34,6 +34,7 @@ from sase_telegram.inbound_handlers.agent_actions import (
 from sase_telegram.inbound_handlers.agent_list import _handle_list_command
 from sase_telegram.inbound_handlers.agent_show import _handle_show_command
 from sase_telegram.inbound_handlers.usage_command import _handle_usage_command
+from sase_telegram.inbound_handlers.capacity_command import _handle_capacity_command
 
 import logging
 
@@ -234,6 +235,8 @@ def _handle_command(
         _handle_bead_command(args, message=message)
     elif command == "usage":
         _handle_usage_command(args, message=message)
+    elif command == "capacity":
+        _handle_capacity_command(args, message=message)
     elif command == "update":
         _handle_update_command()
     elif custom_commands and command in custom_commands:
@@ -249,6 +252,7 @@ _SLASH_COMMANDS = [
     ("macros", "Export the macros catalog as a PDF"),
     ("bead", "Show a bead's details as Markdown"),
     ("usage", "Show LLM usage windows and resets"),
+    ("capacity", "Show free capacity, what uses it, and the queue"),
     ("update", "Update SASE and restart axe"),
 ]
 

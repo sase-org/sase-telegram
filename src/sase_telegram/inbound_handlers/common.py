@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 from sase_telegram import credentials, pending_actions, telegram_client
@@ -34,6 +35,15 @@ _STALE_AWAITING_FEEDBACK_TEXT = "This action has already been handled"
 
 def _telegram_agent_launches_disabled() -> bool:
     return _LAUNCH_AGENTS_DISABLED_ENV in os.environ
+
+
+def _display_timezone() -> Any:
+    try:
+        from sase.core.time import get_timezone
+
+        return get_timezone()
+    except Exception:
+        return UTC
 
 
 def _message_chat_id(message: Any | None) -> str | None:

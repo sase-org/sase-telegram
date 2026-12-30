@@ -27,6 +27,7 @@ RESERVED_COMMAND_NAMES = frozenset(
     {
         "bead",
         "beads",
+        "capacity",
         "changes",
         "fork",
         "kill",

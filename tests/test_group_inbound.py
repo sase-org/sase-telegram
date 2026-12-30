@@ -6,7 +6,7 @@ from collections.abc import Iterator
 import json
 import logging
 import threading
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from telegram import Update
@@ -91,6 +91,37 @@ class TestText:
             assert machines[name].reacted == [500]
             assert machines[name].prompts == []
         assert others_are_silent(machines, *acting)
+
+    @pytest.mark.parametrize(
+        ("update", "acting"),
+        [
+            (message_update("/capacity"), ["athena"]),
+            (message_update("@apollo /capacity"), ["apollo"]),
+            (message_update("/capacity", reply_to="mac"), ["mac"]),
+            (message_update("@all /capacity"), list(MACHINES)),
+            (message_update("@all /capacity", sender=STRANGER), []),
+        ],
+    )
+    def test_capacity_even_when_late(
+        self, machines, update, acting, clock, capacity_scan
+    ) -> None:
+        clock[0] = update.message.date.timestamp() + 3600
+        send_all(machines, update)
+        assert capacity_scan.call_args_list == [call(force_rescan=True)] * len(acting)
+        for name in acting:
+            (card,) = machines[name].replies
+            assert card.startswith(f"🔋 <b>Capacity</b> · {name}\n")
+            assert "0 of 8 units in use" in card
+            assert machines[name].prompts == []
+        assert others_are_silent(machines, *acting)
+
+    def test_only_default_bot_explains_unsupported_all_command(self, machines) -> None:
+        send_all(machines, message_update("@all /kill work"))
+        assert machines["athena"].replies == [
+            "Nothing ran. Only <code>@all /capacity</code>, <code>@all /list</code> "
+            "and <code>@all /usage</code> go to every machine."
+        ]
+        assert others_are_silent(machines, "athena")
 
     @pytest.mark.parametrize(
         "update",
