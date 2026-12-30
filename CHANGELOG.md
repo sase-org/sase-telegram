@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.41](https://github.com/sase-org/sase-telegram/compare/v0.4.40...v0.4.41) (2026-12-30)
+
+
+### Features
+
+* **telegram:** add /capacity and allow read-only commands with [@all](https://github.com/all) ([9204318](https://github.com/sase-org/sase-telegram/commit/9204318f3d3c68766022881966a8ec6e9266ba3d))
+
 ## [0.4.40](https://github.com/sase-org/sase-telegram/compare/v0.4.39...v0.4.40) (2026-12-28)
 
 
