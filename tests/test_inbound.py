@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -2157,39 +2158,122 @@ class TestLaunchAgent:
     @patch("inbound_namespace.INBOUND.pending_actions")
     @patch("inbound_namespace.INBOUND.telegram_client")
     @patch("inbound_namespace.INBOUND.credentials")
-    def test_no_auto_name_for_repeat_prompt(
+    def test_ordinary_launch_does_not_import_repeat_launcher(
+        self,
+        mock_creds: MagicMock,
+        mock_tg: MagicMock,
+        mock_pa: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from sase_telegram.inbound_handlers.agent_launch import _launch_agent
+
+        monkeypatch.setitem(sys.modules, "sase.agent.repeat_launcher", None)
+        mock_creds.get_chat_id.return_value = "12345"
+        result = _launch_result(project_name="", timestamp="", agent_name="c")
+
+        with patch(
+            "sase.agent.launcher.launch_agents_from_cwd",
+            return_value=[result],
+        ) as mock_launch:
+            _launch_agent("List all open beads")
+
+        mock_launch.assert_called_once_with("List all open beads", origin="typed")
+        mock_tg.send_message.assert_called_once()
+        assert "Launched" in mock_tg.send_message.call_args.args[1]
+        assert "List all open beads" in mock_tg.send_message.call_args.args[1]
+
+    @pytest.mark.parametrize(
+        ("prompt", "expected_fragment"),
+        [
+            ("%edit List all open beads", "%edit"),
+            ("%model:opus %model:sonnet List all open beads", "%model:opus"),
+            ("First\n\n---\n%edit Second", "%edit"),
+        ],
+    )
+    @patch("inbound_namespace.INBOUND.pending_actions")
+    @patch("inbound_namespace.INBOUND.telegram_client")
+    @patch("inbound_namespace.INBOUND.credentials")
+    def test_directive_parse_failure_sends_error_without_launching(
+        self,
+        mock_creds: MagicMock,
+        mock_tg: MagicMock,
+        mock_pa: MagicMock,
+        prompt: str,
+        expected_fragment: str,
+    ) -> None:
+        from sase_telegram.inbound_handlers.agent_launch import _launch_agent
+
+        mock_creds.get_chat_id.return_value = "12345"
+
+        with patch("sase.agent.launcher.launch_agents_from_cwd") as mock_launch:
+            _launch_agent(prompt)
+
+        mock_launch.assert_not_called()
+        mock_tg.send_message.assert_called_once()
+        chat_id, text = mock_tg.send_message.call_args.args
+        assert chat_id == "12345"
+        assert text.startswith("Failed to launch agent: ")
+        assert expected_fragment in text
+
+    @patch("inbound_namespace.INBOUND.pending_actions")
+    @patch("inbound_namespace.INBOUND.telegram_client")
+    @patch("inbound_namespace.INBOUND.credentials")
+    def test_retired_directive_parse_error_sends_message_without_launching(
         self,
         mock_creds: MagicMock,
         mock_tg: MagicMock,
         mock_pa: MagicMock,
     ) -> None:
-        # Repeat prompts must flow through to spawn_repeat_batch without
-        # a %i:<auto> prepend — prepending turns the auto-name into an
-        # explicit base and triggers the strict collision check against
-        # orphan child-named agents.
         from sase_telegram.inbound_handlers.agent_launch import _launch_agent
 
         mock_creds.get_chat_id.return_value = "12345"
-        mock_result = MagicMock()
-        mock_result.pid = 42
-        mock_result.workspace_num = 3
 
         with (
             patch(
-                "sase.agent.names.get_next_auto_name",
-                return_value="c",
-            ) as mock_auto,
-            patch(
-                "sase.agent.launcher.launch_agents_from_cwd",
-                return_value=[mock_result],
-            ) as mock_launch,
+                "sase_telegram.macro_compat.extract_prompt_directives",
+                side_effect=RuntimeError(
+                    "The '%repeat'/'%r' directive has been removed."
+                ),
+            ),
+            patch("sase.agent.launcher.launch_agents_from_cwd") as mock_launch,
         ):
             _launch_agent("%r:3 List all open beads")
 
-        launched_prompt = mock_launch.call_args[0][0]
-        assert "%i:" not in launched_prompt
-        assert "%r:3" in launched_prompt
-        mock_auto.assert_not_called()
+        mock_launch.assert_not_called()
+        mock_tg.send_message.assert_called_once_with(
+            "12345",
+            "Failed to launch agent: The '%repeat'/'%r' directive has been removed.",
+        )
+
+    @patch("inbound_namespace.INBOUND.pending_actions")
+    @patch("inbound_namespace.INBOUND.telegram_client")
+    @patch("inbound_namespace.INBOUND.credentials")
+    def test_multi_segment_prompt_with_per_segment_models_launches(
+        self,
+        mock_creds: MagicMock,
+        mock_tg: MagicMock,
+        mock_pa: MagicMock,
+    ) -> None:
+        from sase_telegram.inbound_handlers.agent_launch import _launch_agent
+
+        mock_creds.get_chat_id.return_value = "12345"
+        results = [
+            _launch_result(
+                project_name="", timestamp="", agent_name="a", workspace_num=1
+            ),
+            _launch_result(
+                project_name="", timestamp="", agent_name="b", workspace_num=2
+            ),
+        ]
+
+        with patch(
+            "sase.agent.launcher.launch_agents_from_cwd",
+            return_value=results,
+        ) as mock_launch:
+            _launch_agent("%model:opus First\n\n---\n%model:sonnet Second")
+
+        mock_launch.assert_called_once()
+        assert mock_tg.send_message.call_count == 2
 
     @patch("inbound_namespace.INBOUND.pending_actions")
     @patch("inbound_namespace.INBOUND.telegram_client")

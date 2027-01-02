@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -244,10 +245,10 @@ def test_all_agents_and_both_lookups_share_one_deadline(
         _result(ready, name=None),
     ]
 
-    titles = _launch("%repeat:3 %model:@large hi", results, monkeypatch)
+    titles = _launch("%{a | b | c} %model:@large hi", results, monkeypatch)
 
     assert titles == [
-        "🚀 *Agent Launched*  _repeat×3_",
+        "🚀 *Agent Launched*",
         "🚀 *Agent Launched*  _@a_",
         "🚀 *gpt\\-6\\.3\\-astra@xhigh Launched*  _@c_",
     ]
@@ -257,6 +258,7 @@ def test_all_agents_and_both_lookups_share_one_deadline(
 def test_each_fanout_slot_names_its_own_model(
     clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setitem(sys.modules, "sase.agent.repeat_launcher", None)
     titles = _launch(
         "%{%m:opus@high | %m:sonnet@low} hi",
         [_result(None, "a"), _result(None, "b")],

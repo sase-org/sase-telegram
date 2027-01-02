@@ -110,6 +110,24 @@ def _prompt_has_pr_macro(prompt: str) -> bool:
     return any(call.name == "pr" for call in extract_macro_calls(prompt))
 
 
+def _extract_launch_directives(expanded: str) -> Any | None:
+    """Extract single-prompt directives or validate multi-segment ones.
+
+    Multi-segment prompts (separated by ``---``) carry independent directives
+    per segment, so each segment is validated separately and ``None`` is
+    returned so slots never borrow another segment's directives.
+    """
+    from sase.agent.multi_prompt import is_multi_prompt, parse_multi_prompt
+    from sase_telegram.macro_compat import extract_prompt_directives
+
+    if is_multi_prompt(expanded):
+        for segment in parse_multi_prompt(expanded).segments:
+            extract_prompt_directives(segment)
+        return None
+    _, directives = extract_prompt_directives(expanded)
+    return directives
+
+
 def _launch_agents_with_notifications(original_prompt: str) -> None:
     """Launch one or more agents via the canonical pipeline and notify Telegram.
 
@@ -121,11 +139,7 @@ def _launch_agents_with_notifications(original_prompt: str) -> None:
     is emitted per spawned ``AgentLaunchResult``.
     """
     from sase.agent.launcher import launch_agents_from_cwd
-    from sase.agent.repeat_launcher import extract_repeat_and_name
-    from sase_telegram.macro_compat import (
-        extract_prompt_directives,
-        process_macro_references,
-    )
+    from sase_telegram.macro_compat import process_macro_references
 
     try:
         expanded = process_macro_references(original_prompt)
@@ -133,18 +147,14 @@ def _launch_agents_with_notifications(original_prompt: str) -> None:
         log.warning("Failed to expand macros, using raw prompt", exc_info=True)
         expanded = original_prompt
 
-    _, directives = extract_prompt_directives(expanded)
-
     # Naming is owned by the core launch path. Telegram must not turn an
     # internally generated name into an explicit launch directive before the
     # child has claimed it.
-    repeat_count, _, _ = extract_repeat_and_name(expanded)
-    is_repeat = repeat_count is not None and repeat_count > 1
-
     prompt = original_prompt
 
     chat_id = credentials.get_chat_id()
     try:
+        directives = _extract_launch_directives(expanded)
         log.info("Calling launch_agents_from_cwd")
         # Prompts newly authored by Telegram users are typed human input.
         results = launch_agents_from_cwd(prompt, origin="typed")
@@ -167,9 +177,7 @@ def _launch_agents_with_notifications(original_prompt: str) -> None:
     # actually launched. Agent names come from the spawned artifact metadata
     # so Telegram does not race the core name allocator.
     slot_prompts = _resolve_slot_prompts(prompt, len(results))
-    model_directives = _resolve_model_directives(
-        expanded, directives, len(results), repeat_count=repeat_count
-    )
+    model_directives = _resolve_model_directives(expanded, directives, len(results))
     deadline = time.monotonic() + _LAUNCH_META_BUDGET_SECONDS
 
     for result, slot_prompt, slot_directives in zip(
@@ -202,8 +210,6 @@ def _launch_agents_with_notifications(original_prompt: str) -> None:
             original_prompt=original_prompt,
             result=result,
             chat_id=chat_id,
-            is_repeat=is_repeat,
-            repeat_count=repeat_count,
             single_directives=directives if len(results) == 1 else None,
             resolved_agent_name=resolved_agent_name,
             label=_launch_model_label(slot_directives, result, deadline=deadline),
@@ -222,7 +228,11 @@ def _resolve_slot_prompts(prompt: str, expected_count: int) -> list[str]:
     if expected_count <= 1:
         return [prompt]
 
-    plan = plan_prompt_fanout_variants(prompt)
+    try:
+        plan = plan_prompt_fanout_variants(prompt)
+    except Exception:
+        log.warning("Failed to plan per-slot prompts", exc_info=True)
+        return [prompt] * expected_count
     if plan is None or len(plan.slots) != expected_count:
         return [prompt] * expected_count
     return [slot.prompt for slot in plan.slots]
@@ -230,10 +240,8 @@ def _resolve_slot_prompts(prompt: str, expected_count: int) -> list[str]:
 
 def _resolve_model_directives(
     expanded_prompt: str,
-    directives: Any,
+    directives: Any | None,
     expected_count: int,
-    *,
-    repeat_count: int | None,
 ) -> list[Any | None]:
     """Return the directives that choose each launched agent's model.
 
@@ -255,8 +263,6 @@ def _resolve_model_directives(
     except Exception:
         log.warning("Failed to read per-slot model directives", exc_info=True)
         return [None] * expected_count
-    if plan is None and repeat_count == expected_count:
-        return [directives] * expected_count
     return [None] * expected_count
 
 
@@ -501,14 +507,20 @@ def _build_agent_action_keyboard(
     return InlineKeyboardMarkup(rows)
 
 
+def _concrete_directive_name(directives: Any | None) -> str | None:
+    """Return an explicit agent name from *directives*, skipping templates."""
+    if directives is None or getattr(directives, "name_template", None):
+        return None
+    name = getattr(directives, "name", None)
+    return name if isinstance(name, str) and name else None
+
+
 def _send_launch_notification(
     *,
     slot_prompt: str,
     original_prompt: str,
     result: Any,
     chat_id: str,
-    is_repeat: bool,
-    repeat_count: int | None,
     single_directives: Any | None,
     resolved_agent_name: str | None,
     label: str,
@@ -517,8 +529,7 @@ def _send_launch_notification(
     from sase_telegram.macro_compat import extract_prompt_directives
 
     if single_directives is not None:
-        directives = single_directives
-        agent_name = resolved_agent_name or single_directives.name
+        agent_name = resolved_agent_name or _concrete_directive_name(single_directives)
     else:
         try:
             _, directives = extract_prompt_directives(slot_prompt)
@@ -527,8 +538,7 @@ def _send_launch_notification(
                 "Failed to extract per-slot directives, using fallbacks", exc_info=True
             )
             directives = None
-        directive_name = directives.name if directives is not None else None
-        agent_name = resolved_agent_name or directive_name
+        agent_name = resolved_agent_name or _concrete_directive_name(directives)
 
     display = slot_prompt[:200] + ("..." if len(slot_prompt) > 200 else "")
     display = display_cl_names_in_text(display)
@@ -536,8 +546,6 @@ def _send_launch_notification(
     if agent_name:
         escaped_name = escape_markdown_v2(display_cl_name(agent_name))
         name_line = f"  _@{escaped_name}_"
-    elif is_repeat and repeat_count is not None:
-        name_line = f"  _repeat×{escape_markdown_v2(str(repeat_count))}_"
     else:
         name_line = ""
     meta = escape_markdown_v2(f"workspace #{result.workspace_num}")
